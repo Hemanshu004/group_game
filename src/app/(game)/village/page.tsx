@@ -11,6 +11,7 @@ import { BuildingPanel } from "@/components/BuildingPanel";
 import { BigButton, Toast } from "@/components/ui";
 import { unlockBlocker } from "@/components/CharacterCards";
 import { FeedToasts } from "@/components/FeedToasts";
+import { BattleLog } from "@/components/BattleLog";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { BUILDING_INFO } from "@/lib/game/buildings";
 import { errMsg, fmtGold } from "@/lib/game/format";
@@ -173,6 +174,9 @@ export default function VillagePage() {
           ⚔️ Army {village.army.used}/{village.army.capacity}
         </div>
       )}
+
+      {/* who raided me: replays + Revenge (under the army chip) */}
+      <BattleLog className="top-[6.6rem] sm:top-[8.3rem]" hidden={Boolean(b)} />
 
       {/* group feed: new events as toasts + 📜 Activity, above the Attack button */}
       <FeedToasts className="bottom-[6.5rem] sm:bottom-32 short:bottom-[5.5rem]" hidden={Boolean(b)} />

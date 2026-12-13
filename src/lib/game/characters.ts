@@ -10,6 +10,4 @@ export const ROLE_LABEL: Record<HeroRole, string> = {
 };
 
 /** Same formula as the SQL hero_stat(): base × (100 + growth × (level − 1)) / 100. */
-export function heroStat(base: number, level: number, growthPct = 8): number {
-  return Math.floor((base * (100 + growthPct * (level - 1))) / 100);
-}
+export { heroStat } from "@shared/battle/heroes.ts";

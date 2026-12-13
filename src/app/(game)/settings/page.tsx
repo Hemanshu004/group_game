@@ -5,6 +5,7 @@ import { useGame } from "@/components/GameContext";
 import { CharacterArt } from "@/components/CharacterArt";
 import { DevTools } from "@/components/DevTools";
 import { VoiceSettingsPanel } from "@/components/VoiceSettingsPanel";
+import { RaidAlertsPanel } from "@/components/RaidAlertsPanel";
 import { Button, Panel, Title } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { ROLE_LABEL } from "@/lib/game/characters";
@@ -56,6 +57,8 @@ export default function SettingsPage() {
         </Panel>
 
         <VoiceSettingsPanel testId={myCharacter?.id} />
+
+        {me?.character_id && <RaidAlertsPanel />}
 
         {isAdmin && <DevTools />}
       </div>

@@ -248,9 +248,15 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
   many troop types + heroes must fit on a phone); tapping a portrait fires its ability. While it recharges the portrait shows a circular cooldown sweep
   with the seconds left; when ready it glows/pulses with "TAP!", plus a short "ready" chime and a shine
   (over the portrait and the hero). Tween-based animations and ability effects.
-- Your own character guards your village when you are attacked (if you have unlocked it; otherwise
-  Hemanshu does); a defending hero **auto-casts its ability whenever it is ready and enemies are in range**
-  (engine: `HeroSetup.autoAbility`; Healing Bloom only when an ally is hurt). Defending heroes arrive in 3C.
+- **Defending heroes (3C):** all of a player's unlocked heroes guard their village when raided, at
+  **70% strength** (HP, damage, healing, ability power; `economy_config.attacks.defender_hero_pct`).
+  They stand round the Hero Hall (red ring + red HP bar), chase raiders within 8 tiles of home and
+  walk back. They **auto-cast whenever ready and a raider is within 4 tiles** (Kanishka: when a hurt
+  defender is in reach; she heals defenders only). Unit-targeted abilities: Rage Slash / Arrow Rain hit
+  raiders, Iron Wall makes nearby raiders target him, Meteor hits raiders, Gold Heist is a dash (no loot).
+  Raiding troops and heroes fight a defender that comes within reach; Giants and Bombers ignore them.
+  Defenders don't count for stars. Sim (70%): defenders cost the raider ~0.5★ on average; at 100% a raid
+  from the Hero Hall side was often wiped out.
 
 **Screens**
 - **Characters collection:** 6 cards; locked ones are dark silhouettes with the gold price
@@ -307,7 +313,10 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
 - Result: % destroyed, **0–3 stars** (50% = 1 star, Town Hall destroyed = 1 star, 100% = 3 stars),
   gold loot, trophies won/lost. Loot (`economy_config.raid_loot`): 10% / 20% / 30% of the
   defender's unprotected gold for 1★ / 2★ / 3★, capped by the attacker's Town Hall (300 at TH1 …
-  1,000 at TH8), plus a win bonus from the game of 100 / 250 / 400 gold.
+  1,000 at TH8), plus a win bonus from the game **scaled by the attacker's Town Hall**
+  (`raid_loot.win_bonus_by_th`, migration 17): 2★ = 250 / 350 / 400 / 900 / 1,000 / 1,150 / 1,250 / 1,250
+  at TH1–8, 1★ ≈ 40% and 3★ ≈ 160% of that. The 2★ bonus covers the most a full army can cost at
+  that TH, so **a 2★ raid never loses gold** (unless storage is full).
   Loot is limited by the attacker's free storage. Trophies (`economy_config.trophies`): +10 / +20 / +30
   for 1★ / 2★ / 3★, −10 for 0★; the defender gets the mirror change (never below 0).
 - Engine (`/shared/battle`): 10 ticks/s, 3 min = 1,800 ticks, positions in 1/100 tiles, integer maths,
@@ -326,24 +335,43 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
 - Hero rewards on a won raid: 2–5 shards for each hero used; 1 gear chest for a 3-star raid; +1 bond
   raid for each friend's hero used, and that friend earns 5% of the loot (all numbers from
   `hero_progression_config`).
-- Verification: browser sends the seed + deployment inputs; Edge Function re-runs the shared
-  simulation and awards the verified result only.
-- Defense: the defender later sees a **replay** (re-simulated from the same inputs) with voices.
+- **Verification (3C):** the browser sends the seed + deployment inputs to the Edge Function
+  `verify-battle` (`supabase/functions/verify-battle`), which re-runs the shared simulation from the
+  frozen battle snapshot (`battle_for_verify`) and settles **only the verified result** with
+  `settle_verified_battle` (service role only; idempotent). Raids on friends can only be settled this
+  way (`finish_battle` is test bots only, kept as a fallback). The Edge Function uses a generated
+  copy of the engine in `supabase/functions/_shared/battle` (`npm run edge:sync`, also run by
+  `prebuild`; `ENGINE_HASH` in `version.ts` shows a mismatch on the result screen):
+  **redeploy the function after any engine change.**
+- **Battle log (3C):** 🛡️ Battle log chip in the village (unseen badge, shield countdown): Defenses
+  ("Nirmal raided you — 2★, stole 340 gold" + ▶ Watch replay + ⚔️ Revenge) and My raids.
+- **Replays:** `/replay?id=` re-simulates from the stored seed + inputs (speed ×1/×2/×4, watch again),
+  with the raiding heroes' voices and the end-screen voice sequence; only the two players in the battle
+  can open it.
 - **Every battle is closed** (`battles.status` never stays `active`): finish (win, defeat, time-out,
   "End battle") → `finish_battle`; leaving the attack page or closing the tab → `abandon_battle`
   (closed as a loss: 0★, −trophies, dropped troops used up); nobody finished it within 3 min + 1 min
-  grace → closed as a loss the next time the attacker looks at an attack (a late `finish_battle` too).
+  grace → closed as a loss (pg_cron every minute if enabled, else the next time anyone looks at an
+  attack); dropped troops are counted from the recorded inputs (`battle_progress` every 3 s), so
+  closing the tab still uses them up.
 - **Why can't I attack:** `attack_status(target)` is the one check (start_battle uses it too); the
   Attack button (scout screen + world map popup) shows the exact reason: battle in progress (another
-  tab/device, with minutes left), army empty (no troops and no hero picked), friends not yet (3B/3C),
-  and in 3C target shield / same-target cooldown.
+  tab/device, with minutes left), army empty (no troops and no hero picked), target shielded,
+  target under attack by someone else, same-target cooldown (with minutes left).
 - The attack page must start fresh every time it is shown: Next.js `cacheComponents` keeps visited
   pages alive in a hidden React `<Activity>` with their old state (the attack page remounts via a key).
 - Rules: **no daily attack limit** — attack as often as you like. **5-minute shield** after being
   raided with ≥ 1 star (attacking removes your own shield); **5-minute cooldown** before attacking
   the same player again, except via **Revenge** (once, from the defense log)
-  (`economy_config.attacks.shield_minutes` / `same_target_cooldown_minutes`; enforced from 3C).
-- Notifications (web push, max 3/day): "⚔️ Nirmal raided you — 2 stars, stole 340 gold [Revenge]".
+  (`economy_config.attacks.shield_minutes` / `same_target_cooldown_minutes`). Shields show as 🛡️ on
+  the World map. Test bots never get shields or cooldowns.
+- Notifications (web push, max 3/day, `economy_config.attacks.push_per_day`): "⚔️ Nirmal raided you —
+  2★, stole 340 gold"; tapping opens the battle log. Turned on per device in Settings → Raid alerts
+  (iPhone: only from the Home Screen app). Sent by `verify-battle` (VAPID, own RFC 8291 code).
+- Pacing sim with raids (3C + TH-scaled bonus): 1 raid per visit with a full army → TH8 in 6.5 days,
+  everything maxed in 12 (no raids: 6.9 / 13). 2★+ raids always earn gold; 0–1★ raids at TH6–8
+  (defending heroes hold many of them) still cost gold. **Heroes take no camp space** (user decision:
+  keep no hero limit).
 
 ## 10. Leaderboards & weekly champion
 
@@ -376,7 +404,7 @@ hero rewards (raid shards, gear chest per 3-star raid, bond + 5% loot to the her
 3A = short timers + troops + instant training. 3B = the battle itself, playable against test bots
 only (scout → deploy → auto-battle → end screen; loot, trophies, used troops removed; test bots have
 max bases + full armies). 3C = Edge Function verification, raids on friends, defense log, replays,
-shields, revenge, hero rewards, defending hero.
+shields, revenge, hero rewards, defending heroes, raid push alerts (done: migration 16).
 
 
 **Phase 4 — Voices:** Voice Studio, per-character recording (admin can upload any), effects,
@@ -394,5 +422,8 @@ test users + Supabase redirect URL for the Vercel domain).
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=   # server / edge functions only, never in client code
-VAPID_PUBLIC_KEY= / VAPID_PRIVATE_KEY=
+NEXT_PUBLIC_VAPID_PUBLIC_KEY=   # browser (Vercel + .env.local); same value as VAPID_PUBLIC_KEY
 ```
+Supabase Edge Function secrets (`supabase secrets set`, never in Vercel/git): `VAPID_PUBLIC_KEY`,
+`VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (mailto:). `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are
+provided automatically. Make keys with `npm run vapid`.

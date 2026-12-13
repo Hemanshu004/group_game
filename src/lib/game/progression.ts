@@ -3,15 +3,13 @@
  * Every number comes from the `hero_progression_config` table (get_characters → config).
  * Integer maths only, so the Phase 3 battle engine (browser + Edge Function) can reuse it.
  */
-import { heroStat } from "./characters";
+import { heroStats as sharedHeroStats, type HeroBuild, type HeroStats, type PassiveDef } from "@shared/battle/heroes.ts";
 import type { CharacterDef, Gear, GearSlot, Rarity } from "./types";
 
-export interface PassiveDef {
-  stat: "hp" | "dps" | "heal" | "speed" | "splash" | "range";
-  pct?: number;
-  add_tiles?: number;
-  label: string;
-}
+// one formula for the Heroes screen and the battle (browser + Edge Function)
+export { gearPct, bondPct } from "@shared/battle/heroes.ts";
+export type { HeroBuild, HeroStats, PassiveDef };
+
 export interface StarAbility {
   label: string;
   ability: Record<string, number>;
@@ -56,11 +54,6 @@ export interface ProgressionConfig {
 export const GEAR_SLOTS: GearSlot[] = ["weapon", "armour"];
 
 // ------------------------------------------------------------------ gear, stars, bond
-export function gearPct(cfg: ProgressionConfig, g: Pick<Gear, "rarity" | "level">): number {
-  const r = cfg.gear.rarities[g.rarity];
-  return r ? r.base_pct + r.pct_per_level * (g.level - 1) : 0;
-}
-
 /** Gold to raise this gear one level, or null at max level. */
 export function gearUpgradeCost(cfg: ProgressionConfig, g: Pick<Gear, "rarity" | "level">): number | null {
   if (g.level >= cfg.gear.max_level) return null;
@@ -79,71 +72,11 @@ export function nextBondRaids(cfg: ProgressionConfig, level: number): number | n
   return cfg.bond.raids_for_level[String(level + 1)] ?? null;
 }
 
-export const bondPct = (cfg: ProgressionConfig | null | undefined, level: number | null) =>
-  cfg && level ? cfg.bond.stat_pct_per_level * (level - 1) : 0;
-
 // ------------------------------------------------------------------ hero stats
-export interface HeroBuild {
-  level: number;
-  stars: number;
-  bondLevel: number | null;
-  gear: Pick<Gear, "slot" | "rarity" | "level">[];
-}
-
-export interface HeroStats {
-  hp: number;
-  dps: number;
-  heal: number;
-  /** Tiles × 10 (integer). 0 = melee. */
-  range10: number;
-  splash10: number;
-  speedPct: number;
-  abilityPowerPct: number;
-  /** character_defs.ability with the 3★ / 5★ upgrades merged in. */
-  ability: Record<string, number>;
-  passive: PassiveDef | null;
-  passiveActive: boolean;
-  gearPct: Record<GearSlot, number>;
-  bondPct: number;
-}
-
 export const baseBuild = (level = 1): HeroBuild => ({ level, stars: 1, bondLevel: null, gear: [] });
 
-export function heroStats(c: CharacterDef, b: HeroBuild, cfg?: ProgressionConfig | null): HeroStats {
-  const g = c.growth_pct;
-  const passive = cfg?.passives[c.id] ?? null;
-  const passiveActive = Boolean(passive && cfg && b.level >= cfg.levels.passive_level);
-  const pp = (stat: PassiveDef["stat"]) => (passiveActive && passive?.stat === stat ? (passive.pct ?? 0) : 0);
-
-  const gp: Record<GearSlot, number> = { weapon: 0, armour: 0 };
-  if (cfg) for (const it of b.gear) gp[it.slot] += gearPct(cfg, it);
-  const bond = bondPct(cfg, b.bondLevel);
-  const healer = c.role === "healer";
-  const apply = (v: number, pct: number) => Math.floor((v * (100 + pct)) / 100);
-
-  const ability: Record<string, number> = { ...c.ability };
-  const ups = cfg?.star_abilities[c.id] ?? {};
-  for (const s of Object.keys(ups).map(Number).sort((x, y) => x - y)) {
-    if (b.stars >= s) Object.assign(ability, ups[String(s)].ability);
-  }
-
-  return {
-    hp: apply(heroStat(c.hp, b.level, g), pp("hp") + gp.armour + bond),
-    dps: apply(heroStat(c.dps, b.level, g), pp("dps") + (healer ? 0 : gp.weapon) + bond),
-    heal: apply(heroStat(c.heal_per_sec, b.level, g), pp("heal") + (healer ? gp.weapon : 0) + bond),
-    range10:
-      Math.round(Number(c.range_tiles) * 10) +
-      (passiveActive && passive?.stat === "range" ? (passive.add_tiles ?? 0) * 10 : 0),
-    splash10: apply(Math.round(Number(c.splash_tiles) * 10), pp("splash")),
-    speedPct: pp("speed"),
-    abilityPowerPct: g * (b.level - 1),
-    ability,
-    passive,
-    passiveActive,
-    gearPct: gp,
-    bondPct: bond,
-  };
-}
+/** Hero stats with this config (the same function the battle engine uses). */
+export const heroStats = (c: CharacterDef, b: HeroBuild, cfg?: ProgressionConfig | null): HeroStats => sharedHeroStats(c, b, cfg);
 
 const TARGET_LABEL: Record<CharacterDef["target_pref"], string> = {
   nearest: "Nearest building",

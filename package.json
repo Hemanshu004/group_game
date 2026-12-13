@@ -4,10 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/sync-edge.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "voices": "bash scripts/convert-voices.sh"
+    "voices": "bash scripts/convert-voices.sh",
+    "edge:sync": "node scripts/sync-edge.mjs",
+    "vapid": "node scripts/vapid-keys.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

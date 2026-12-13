@@ -4,6 +4,7 @@
  * exactly the same battle.
  */
 import type { BattleSetup, HeroSetup, Speed, TroopTarget } from "./types.ts";
+import { heroSetup, type GearPiece, type HeroCfg, type HeroDef } from "./heroes.ts";
 
 export interface SnapBuilding {
   id: string;
@@ -29,12 +30,32 @@ export interface SnapTroop {
   target_pref: TroopTarget;
   explodes: boolean;
 }
+/** A hero's build as start_battle froze it. */
+export interface SnapHero {
+  id: string;
+  level: number;
+  stars: number;
+  bond_level: number | null;
+  gear: GearPiece[];
+}
+
 export interface Snapshot {
   seed: number;
   grid: number;
   buildings: SnapBuilding[];
   walls: { level: number; hp: number; rings: { points: [number, number][] }[] };
   troops: SnapTroop[];
+  /** The raider's heroes (Phase 3B+). */
+  heroes?: SnapHero[];
+  /** The defender's heroes, who guard the village (Phase 3C+). */
+  def_heroes?: SnapHero[];
+  /** character_defs + hero_progression_config frozen at the start, so a replay or the
+   *  Edge Function re-run gets exactly the same hero stats even if the admin edits them later. */
+  hero_defs?: Record<string, HeroDef>;
+  hero_cfg?: HeroCfg;
+  /** Defending heroes fight at this % of their HP, damage, healing and ability power
+   *  (economy_config.attacks.defender_hero_pct, frozen at the start). */
+  def_hero_pct?: number;
 }
 
 /** Tiles × 10 as an integer ("1.5" → 15). */
@@ -89,4 +110,28 @@ export function buildSetup(s: Snapshot, heroes: HeroSetup[]): BattleSetup {
       })),
     heroes,
   };
+}
+
+/** Engine heroes from a frozen snapshot (empty if it has no hero data). */
+export function snapshotHeroes(s: Snapshot, list: SnapHero[] | undefined): HeroSetup[] {
+  if (!s.hero_defs || !list) return [];
+  return list
+    .filter((h) => s.hero_defs![h.id])
+    .map((h) => heroSetup(s.hero_defs![h.id], { level: h.level, stars: h.stars, bondLevel: h.bond_level, gear: h.gear ?? [] }, s.hero_cfg));
+}
+
+/**
+ * The whole battle from start_battle's snapshot: base, army, raiding heroes and the
+ * defending heroes. The browser, the replay and the Edge Function all call this.
+ */
+export function snapshotSetup(s: Snapshot): BattleSetup {
+  const setup = buildSetup(s, snapshotHeroes(s, s.heroes));
+  setup.defenders = snapshotHeroes(s, s.def_heroes).map((h) => defenderHero(h, s.def_hero_pct ?? 100));
+  return setup;
+}
+
+/** A defending hero at `p`% strength (integer maths). */
+export function defenderHero(h: HeroSetup, p: number): HeroSetup {
+  const k = (v: number) => Math.floor((v * p) / 100);
+  return { ...h, hp: Math.max(1, k(h.hp)), dps: k(h.dps), heal: k(h.heal), powerPct: Math.floor(((100 + h.powerPct) * p) / 100) - 100, autoAbility: true };
 }

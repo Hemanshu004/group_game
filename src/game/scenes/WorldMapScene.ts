@@ -27,6 +27,8 @@ export interface MapPlayer {
   look: HeroLook | null;
   /** Village colours (the owner's role). */
   theme: VillageTheme;
+  /** Raided a moment ago: nobody may attack until the shield ends. */
+  shielded?: boolean;
 }
 
 export type MapEvents = {
@@ -233,7 +235,7 @@ export default class WorldMapScene extends Phaser.Scene {
       tag.add([bg, t]);
     }
 
-    this.track(this.label(x, y + 46, p.name, "#ffffff", 20));
+    this.track(this.label(x, y + 46, p.shielded ? `🛡️ ${p.name}` : p.name, p.shielded ? "#bae6fd" : "#ffffff", 20));
     this.track(this.label(x, y + 70, `TH ${p.th}  ·  🏆 ${p.trophies}`, "#fef3c7", 15));
   }
 }

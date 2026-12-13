@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useRouter, useSearchParams } from "next/navigation";
 import PhaserGame from "@/game/PhaserGame";
 import { Bridge } from "@/game/bridge";
-import type { BattleEvents, BattleHero, BattleHud, Selection } from "@/game/scenes/BattleScene";
+import type { BattleEvents, BattleHero, BattleHud, HudDefender, Selection } from "@/game/scenes/BattleScene";
 import { useGame } from "@/components/GameContext";
 import { CharacterPortrait } from "@/components/CharacterArt";
 import { onSpeaking, playVoiceSequence, stopVoice } from "@/lib/audio/voice";
@@ -13,8 +13,9 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { errMsg, fmtGold } from "@/lib/game/format";
 import { heroLook, skinArt } from "@/lib/game/progression";
 import { troopImg } from "@/game/art/troops";
-import { heroSetup, villageSnapshot, type AttackStatus, type FinishBattle, type StartBattle } from "@/lib/game/battle";
-import { BATTLE_TICKS, TPS, buildSetup, type BattleResult, type BattleInput } from "@shared/battle/index.ts";
+import { villageSnapshot, type AttackStatus, type FinishBattle, type StartBattle } from "@/lib/game/battle";
+import { BATTLE_TICKS, TPS, buildSetup, heroSetup, snapshotSetup, type BattleResult, type BattleInput } from "@shared/battle/index.ts";
+import { ENGINE_HASH } from "@shared/battle/version.ts";
 import type { CharactersState, Village } from "@/lib/game/types";
 
 const loadScene = () => import("@/game/scenes/BattleScene").then((m) => m.default);
@@ -36,11 +37,26 @@ type Phase = "scout" | "starting" | "battle" | "finishing" | "result";
 /** Short label for the Attack button when an attack is blocked. */
 const BLOCK_LABEL: Record<string, string> = {
   battle_in_progress: "Battle in progress",
-  friends_later: "Not yet",
+  shielded: "Shielded",
+  under_attack: "Under attack",
+  cooldown: "Cooldown",
   own_village: "Your village",
   not_found: "Not found",
   army_empty: "Army empty",
 };
+
+/** The server check (Edge Function verify-battle): its error text, if any. */
+async function verifyError(e: unknown): Promise<{ msg: string; missing: boolean }> {
+  const ctx = (e as { context?: Response })?.context;
+  if (ctx && typeof ctx.json === "function") {
+    const status = ctx.status;
+    const body = await ctx.json().catch(() => null);
+    const msg = (body?.error ?? body?.message ?? errMsg(e)) as string;
+    return { msg, missing: status === 404 && !body?.error };
+  }
+  // network error / function not deployed at all
+  return { msg: errMsg(e), missing: true };
+}
 
 const CLOSED_TEXT: Record<string, string> = {
   late: "Time ran out before the result reached the server, so this battle counts as a loss.",
@@ -49,7 +65,9 @@ const CLOSED_TEXT: Record<string, string> = {
 };
 
 function AttackView() {
-  const id = useSearchParams().get("id");
+  const params = useSearchParams();
+  const id = params.get("id");
+  const revengeOf = params.get("revenge");
   const router = useRouter();
   const { me, characters, troops, config, skinOf, themeOf, refreshMe, refreshStatus } = useGame();
   const [bridge] = useState(() => new Bridge<BattleEvents>());
@@ -67,9 +85,13 @@ function AttackView() {
   const [hint, setHint] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [speaking, setSpeaking] = useState<string | null>(null);
+  const [defOwned, setDefOwned] = useState<{ character_id: string; level: number; stars: number }[]>([]);
   const finishing = useRef(false);
   /** The open battle (for closing it as a loss if the player leaves). */
   const open = useRef<{ id: string; troops: Record<string, number>; token: string | null } | null>(null);
+  /** Inputs so far (reported to the server every few seconds while the battle runs). */
+  const inputsRef = useRef<BattleInput[]>([]);
+  const sentInputs = useRef(0);
   const hudRef = useRef<BattleHud | null>(null);
   const stopLines = useRef<(() => void) | null>(null);
 
@@ -77,16 +99,18 @@ function AttackView() {
   const load = useCallback(async () => {
     if (!id) return;
     const sb = supabaseBrowser();
-    const [t, m, c, s] = await Promise.all([
+    const [t, m, c, s, dh] = await Promise.all([
       sb.rpc("get_village", { p_player: id }),
       sb.rpc("get_my_village"),
       sb.rpc("get_characters"),
-      sb.rpc("attack_status", { p_target: id }),
+      sb.rpc("attack_status", { p_target: id, p_revenge: revengeOf }),
+      sb.from("player_heroes").select("character_id, level, stars").eq("player_id", id),
     ]);
     const e = t.error ?? m.error ?? c.error;
     if (e) return setError(errMsg(e));
     setTarget(t.data as Village);
     setMine(m.data as Village);
+    setDefOwned((dh.data ?? []) as { character_id: string; level: number; stars: number }[]);
     if (!s.error) setStatus(s.data as AttackStatus);
     const cs = c.data as CharactersState;
     setChars(cs);
@@ -97,7 +121,7 @@ function AttackView() {
         .sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.sort - b.sort)
         .map((x) => x.id),
     );
-  }, [id]);
+  }, [id, revengeOf]);
 
   useEffect(() => {
     if (me && id === me.id) router.replace("/village");
@@ -133,7 +157,7 @@ function AttackView() {
           apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
           Authorization: `Bearer ${o.token}`,
         },
-        body: JSON.stringify({ p_battle: o.id, p_used: usedNow() }),
+        body: JSON.stringify({ p_battle: o.id, p_used: usedNow(), p_inputs: inputsRef.current }),
       }).catch(() => {});
     };
     window.addEventListener("pagehide", onPageHide);
@@ -143,7 +167,7 @@ function AttackView() {
       const o = open.current;
       if (o) {
         open.current = null;
-        void supabaseBrowser().rpc("abandon_battle", { p_battle: o.id, p_used: usedNow() }).then(() => {
+        void supabaseBrowser().rpc("abandon_battle", { p_battle: o.id, p_used: usedNow(), p_inputs: inputsRef.current }).then(() => {
           refreshMe();
           refreshStatus();
         });
@@ -154,27 +178,33 @@ function AttackView() {
   const defChar = target?.player.character_id ?? null;
   const defTheme = themeOf(defChar);
   const attTheme = themeOf(me?.character_id);
-  const lookOf = useCallback(
-    (cid: string) => {
+  /** How a player's copy of a hero looks (skins). */
+  const heroOf = useCallback(
+    (playerId: string | undefined, cid: string): BattleHero => {
       const c = characters[cid];
-      return c ? heroLook(c, skinOf(me?.id, cid)) : null;
+      const l = c ? heroLook(c, skinOf(playerId, cid)) : null;
+      return { id: cid, artPath: l?.art ?? c?.art_path ?? "", look: l };
     },
-    [characters, skinOf, me],
+    [characters, skinOf],
   );
 
-  // scout: their base, no units
+  // scout: their base and the heroes guarding it
   useEffect(() => {
     if (!target || phase !== "scout") return;
+    const setup = buildSetup(villageSnapshot(target), []);
+    const guards = defOwned.filter((h) => characters[h.character_id]);
+    setup.defenders = guards.map((h) => heroSetup(characters[h.character_id], { level: h.level, stars: h.stars, bondLevel: null, gear: [] }, config));
     bridge.emit("load", {
-      key: `scout-${target.player.id}`,
+      key: `scout-${target.player.id}-${guards.length}`,
       mode: "scout",
-      setup: buildSetup(villageSnapshot(target), []),
+      setup,
       layout: target.layout ?? null,
       defTheme,
       attTheme,
       heroes: [],
+      defHeroes: guards.map((h) => heroOf(target.player.id, h.character_id)),
     });
-  }, [bridge, target, phase, defTheme, attTheme]);
+  }, [bridge, target, phase, defTheme, attTheme, defOwned, characters, config, heroOf]);
 
   // ---------------------------------------------------------------- battle
   const army = mine?.army?.troops ?? {};
@@ -193,38 +223,50 @@ function AttackView() {
     setPhase("starting");
     setError(null);
     const sb = supabaseBrowser();
-    const { data, error: e } = await sb.rpc("start_battle", { p_target: target.player.id, p_heroes: picked });
+    const { data, error: e } = await sb.rpc("start_battle", { p_target: target.player.id, p_heroes: picked, p_revenge: revengeOf });
     if (e) {
       setPhase("scout");
       setError(errMsg(e));
-      const s = await sb.rpc("attack_status", { p_target: target.player.id });
+      const s = await sb.rpc("attack_status", { p_target: target.player.id, p_revenge: revengeOf });
       if (!s.error) setStatus(s.data as AttackStatus);
       return;
     }
     const b = data as StartBattle;
     const token = (await sb.auth.getSession()).data.session?.access_token ?? null;
     open.current = { id: b.battle_id, troops: Object.fromEntries(b.snapshot.troops.map((t) => [t.id, t.count])), token };
-    const heroes = b.snapshot.heroes.map((h) => heroSetup(characters[h.id], h, chars.config ?? config));
-    const look: BattleHero[] = b.snapshot.heroes.map((h) => {
-      const l = lookOf(h.id);
-      return { id: h.id, artPath: l?.art ?? characters[h.id].art_path, look: l };
-    });
+    inputsRef.current = [];
+    sentInputs.current = 0;
+    // the battle exactly as the server will re-run it (heroes, defenders, numbers frozen in the snapshot)
+    const setup = snapshotSetup(b.snapshot);
     setBattle(b);
     setHud(null);
     finishing.current = false;
     bridge.emit("load", {
       key: b.battle_id,
       mode: "battle",
-      setup: buildSetup(b.snapshot, heroes),
+      setup,
       layout: target.layout ?? null,
       defTheme,
       attTheme,
-      heroes: look,
+      heroes: (b.snapshot.heroes ?? []).map((h) => heroOf(me?.id, h.id)),
+      defHeroes: (b.snapshot.def_heroes ?? []).map((h) => heroOf(target.player.id, h.id)),
     });
     const first = b.snapshot.troops[0]?.id;
-    setSel(first ? { kind: "troop", id: first } : heroes[0] ? { kind: "hero", id: heroes[0].id } : null);
+    setSel(first ? { kind: "troop", id: first } : setup.heroes[0] ? { kind: "hero", id: setup.heroes[0].id } : null);
     setPhase("battle");
   };
+
+  // while the battle runs, the server keeps a copy of the inputs: a closed tab still uses up the dropped troops
+  useEffect(() => {
+    if (phase !== "battle" || !battle) return;
+    const t = window.setInterval(() => {
+      const list = inputsRef.current;
+      if (list.length === sentInputs.current || !open.current) return;
+      sentInputs.current = list.length;
+      void supabaseBrowser().rpc("battle_progress", { p_battle: battle.battle_id, p_inputs: list });
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [phase, battle]);
 
   useEffect(() => bridge.emit("select", phase === "battle" ? sel : null), [bridge, sel, phase]);
 
@@ -233,14 +275,34 @@ function AttackView() {
       if (!battle || finishing.current) return;
       finishing.current = true;
       setPhase("finishing");
-      const { data, error: e } = await supabaseBrowser().rpc("finish_battle", {
-        p_battle: battle.battle_id,
-        p_inputs: inputs,
-        p_result: local,
-      });
+      const sb = supabaseBrowser();
+      // the server re-runs the battle from the same inputs (Edge Function) and pays the verified result
+      let data: unknown = null;
+      let e: string | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const r = await sb.functions.invoke("verify-battle", { body: { battle_id: battle.battle_id, inputs, engine: ENGINE_HASH } });
+        if (!r.error) {
+          data = r.data;
+          e = null;
+          break;
+        }
+        const v = await verifyError(r.error);
+        e = v.msg;
+        if (v.missing && target?.player.is_bot) {
+          // practice raids on test bots still work before the Edge Function is deployed
+          const f = await sb.rpc("finish_battle", { p_battle: battle.battle_id, p_inputs: inputs, p_result: local });
+          data = f.data;
+          e = f.error ? errMsg(f.error) : null;
+          break;
+        }
+        if (v.missing) {
+          e = "The server check (Edge Function verify-battle) is not reachable, so this raid can't be counted. Tell Hemanshu.";
+        }
+        await new Promise((ok) => window.setTimeout(ok, 1500));
+      }
       open.current = null; // finished, or the server closed it: either way it is not open any more
-      if (e) {
-        setError(errMsg(e));
+      if (e || !data) {
+        setError(e ?? "Something went wrong.");
         setResult(null);
       } else {
         const r = data as FinishBattle;
@@ -253,7 +315,7 @@ function AttackView() {
       refreshMe();
       refreshStatus();
     },
-    [battle, refreshMe, refreshStatus],
+    [battle, target, refreshMe, refreshStatus],
   );
 
   useEffect(() => {
@@ -263,6 +325,9 @@ function AttackView() {
         setHud(h);
       }),
       bridge.on("done", ({ result: r, inputs }) => finish(r, inputs)),
+      bridge.on("inputs", (list) => {
+        inputsRef.current = list;
+      }),
       bridge.on("deployFail", () => {
         setHint("Drop troops on the green area");
         window.setTimeout(() => setHint(null), 1400);
@@ -310,7 +375,7 @@ function AttackView() {
   const defName = (defChar && characters[defChar]?.name) || target?.player.display_name || "";
   const ownedHeroes = chars?.characters.filter((c) => c.owned) ?? [];
   const secsLeft = hud ? Math.max(0, Math.ceil((BATTLE_TICKS - hud.tick) / TPS)) : BATTLE_TICKS / TPS;
-  const slotCount = (battle?.snapshot.troops.length ?? 0) + (battle?.snapshot.heroes.length ?? 0);
+  const slotCount = (battle?.snapshot.troops.length ?? 0) + (battle?.snapshot.heroes?.length ?? 0);
   const compact = slotCount > 6; // many troop types + heroes: smaller buttons so all fit
   const usedHeroes = result?.local.heroesUsed ?? [];
 
@@ -330,6 +395,18 @@ function AttackView() {
               🏛️ Town Hall {target.player.town_hall_level} · 🏆 {target.player.trophies}
             </div>
             {target.player.is_bot && <div className="text-xs font-bold text-red-500">{target.player.display_name} · test bot</div>}
+            {defOwned.length > 0 && (
+              <div className="mt-1 flex items-center gap-1">
+                <span className="text-xs font-bold text-slate-500">🛡️ Guards</span>
+                {defOwned.map((h) => {
+                  const c = characters[h.character_id];
+                  if (!c) return null;
+                  const skin = skinOf(target.player.id, c.id);
+                  return <CharacterPortrait key={c.id} src={skinArt(c, skin)} name={`${c.name} Lv${h.level}`} size={24} ring="#f87171" skin={skin} />;
+                })}
+              </div>
+            )}
+            {status?.revenge && <div className="mt-1 text-xs font-extrabold text-red-600">⚔️ Revenge! (skips the cooldown)</div>}
           </div>
           <Button variant="ghost" className="fixed right-2 top-2 z-20 px-3 py-1.5 text-sm sm:right-3 sm:top-3" onClick={() => router.push("/map")}>
             ✕ Back
@@ -407,6 +484,7 @@ function AttackView() {
                 <span className="tabular-nums">{fmtGold(lootNow)}</span>
                 <span className="text-xs font-bold text-white/60">loot so far</span>
               </div>
+              {hud && hud.defenders.length > 0 && <DefenderBar list={hud.defenders} ownerId={target?.player.id} />}
             </div>
             <div className="flex flex-col items-center rounded-2xl bg-slate-900/75 px-4 py-1.5 text-white shadow">
               <div className={`font-display text-2xl tabular-nums ${secsLeft <= 30 ? "text-red-300" : ""}`}>
@@ -450,7 +528,7 @@ function AttackView() {
                   </button>
                 );
               })}
-              {battle.snapshot.heroes.map((h) => {
+              {(battle.snapshot.heroes ?? []).map((h) => {
                 const c = characters[h.id];
                 const st = hud?.heroes[h.id];
                 const on = sel?.kind === "hero" && sel.id === h.id;
@@ -538,8 +616,19 @@ function AttackView() {
                     </span>
                   ))}
                 </div>
-                <p className="font-display text-2xl text-slate-700 short:text-xl">{result.local.pct}% destroyed</p>
+                <p className="font-display text-2xl text-slate-700 short:text-xl">{result.pct}% destroyed</p>
                 {result.closed && <p className="mt-1 text-sm font-bold text-red-600">{CLOSED_TEXT[result.closed]}</p>}
+                {!result.closed && (
+                  <p className="mt-0.5 text-xs font-bold text-slate-400">
+                    {result.verified ? "✅ Checked by the server" : "🧪 Practice raid (test bot)"}
+                    {result.verified && result.engine_match === false ? " · the server runs an older battle engine (redeploy verify-battle)" : ""}
+                  </p>
+                )}
+                {result.verified && (result.stars !== result.local.stars || result.pct !== result.local.pct) && (
+                  <p className="mt-1 rounded-xl bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">
+                    The server&apos;s re-run came out at {result.stars}★ {result.pct}% (you saw {result.local.stars}★ {result.local.pct}%). The server&apos;s result counts.
+                  </p>
+                )}
 
                 {usedHeroes.length > 0 && (
                   <div className="mt-2 flex flex-wrap justify-center gap-1.5">
@@ -560,6 +649,8 @@ function AttackView() {
                     })}
                   </div>
                 )}
+
+                <Rewards result={result} />
 
                 <div className="mt-3 grid grid-cols-2 gap-2 text-left short:mt-2">
                   <div className="rounded-2xl bg-yellow-50 p-2">
@@ -593,6 +684,57 @@ function AttackView() {
         </div>
       )}
     </>
+  );
+}
+
+/** The defender's heroes during the battle: small portraits with HP bars. */
+function DefenderBar({ list, ownerId }: { list: HudDefender[]; ownerId?: string }) {
+  const { characters, skinOf } = useGame();
+  return (
+    <div className="mt-1 flex items-center gap-1">
+      <span className="text-[10px] font-bold uppercase text-white/60">Guards</span>
+      {list.map((d) => {
+        const c = characters[d.id];
+        if (!c) return null;
+        const skin = skinOf(ownerId, c.id);
+        return (
+          <span key={d.id} className={`flex flex-col items-center ${d.alive ? "" : "opacity-40 grayscale"}`}>
+            <CharacterPortrait src={skinArt(c, skin)} name={c.name} size={22} ring="#f87171" skin={skin} />
+            <span className="mt-0.5 h-1 w-5 overflow-hidden rounded-full bg-slate-900/60">
+              <span className="block h-full bg-red-400" style={{ width: `${(100 * d.hp) / Math.max(1, d.maxHp)}%` }} />
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Hero rewards of a won raid: shards, a gear chest, the friends' 5% share. */
+function Rewards({ result }: { result: FinishBattle }) {
+  const { characters, me } = useGame();
+  const shards = Object.entries(result.shards ?? {});
+  const roys = result.royalties ?? [];
+  if (!shards.length && !result.chests && !roys.length) return null;
+  return (
+    <div className="mt-2 rounded-2xl bg-violet-50 p-2 text-left text-sm font-bold text-violet-800">
+      {shards.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-xs uppercase text-violet-500">Shards</span>
+          {shards.map(([h, n]) => (
+            <span key={h} className="flex items-center gap-1">
+              {characters[h] && <CharacterPortrait src={characters[h].art_path} name={characters[h].name} size={22} ring={characters[h].color} />}+{n} 💎
+            </span>
+          ))}
+        </div>
+      )}
+      {(result.chests ?? 0) > 0 && <div className="mt-1">🎁 {result.chests} gear chest{result.chests === 1 ? "" : "s"} — open on the Heroes screen</div>}
+      {roys.map((r) => (
+        <div key={r.player + r.character} className="mt-1 text-xs text-emerald-700">
+          💚 {characters[r.character]?.name ?? r.character} {r.player === me?.id ? "(you)" : ""} earned {fmtGold(r.gold)} gold for lending their hero
+        </div>
+      ))}
+    </div>
   );
 }
 

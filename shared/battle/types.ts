@@ -66,6 +66,9 @@ export interface BattleSetup {
   walls: { level: number; hp: number; tiles: [number, number][] };
   troops: TroopSetup[];
   heroes: HeroSetup[];
+  /** The defender's heroes: they wait at the Hero Hall, fight attackers that come near
+   *  and cast their abilities by themselves. Missing in battles from before Phase 3C. */
+  defenders?: HeroSetup[];
 }
 
 export type BattleInput =
@@ -83,6 +86,8 @@ export interface BattleResult {
   heroesUsed: string[];
   /** Extra loot % from Gold Heist. */
   lootBonusPct: number;
+  /** Defending heroes that fell. */
+  defendersDown: string[];
 }
 
 /** Things that happened during a tick, for the renderer (sounds, effects). */
@@ -96,7 +101,7 @@ export type BattleEvent =
   | { k: "unitDie"; uid: number }
   | { k: "bldDown"; bid: number }
   | { k: "boom"; x: number; y: number; r: number; big: boolean }
-  | { k: "ability"; uid: number; name: string; x: number; y: number; r: number; bids: number[] }
+  | { k: "ability"; uid: number; name: string; x: number; y: number; r: number; bids: number[]; uids?: number[] }
   | { k: "meteorWarn"; x: number; y: number; r: number; at: number }
   | { k: "revive"; uid: number }
   | { k: "star"; stars: number }

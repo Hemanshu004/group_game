@@ -35,12 +35,21 @@ export interface HudHero {
   abilitySpan: number;
 }
 
+/** A hero guarding the village (Phase 3C). */
+export interface HudDefender {
+  id: string;
+  alive: boolean;
+  hp: number;
+  maxHp: number;
+}
+
 export interface BattleHud {
   tick: number;
   pct: number;
   stars: number;
   left: Record<string, number>;
   heroes: Record<string, HudHero>;
+  defenders: HudDefender[];
   ended: boolean;
 }
 
@@ -59,12 +68,18 @@ export type BattleEvents = {
     defTheme: VillageTheme;
     attTheme: VillageTheme;
     heroes: BattleHero[];
+    /** The defender's heroes (drawn at the Hero Hall). */
+    defHeroes?: BattleHero[];
   };
   select: Selection;
   ability: string;
   end: number;
+  /** Replay playback speed (1, 2, 4). */
+  speed: number;
   /** scene -> React */
   hud: BattleHud;
+  /** Every input so far (sent to the server while the battle runs). */
+  inputs: BattleInput[];
   deployFail: number;
   done: { result: BattleResult; inputs: BattleInput[] };
 };
@@ -110,6 +125,7 @@ interface UnitView {
   /** heroes: character id + when it last spoke */
   heroId: string | null;
   voiceAt: number;
+  side: "att" | "def";
 }
 
 export default class BattleScene extends Phaser.Scene {
@@ -150,6 +166,8 @@ export default class BattleScene extends Phaser.Scene {
   private speech: { bubble: Phaser.GameObjects.Container; uid: number } | null = null;
   /** slow motion on the final building: game speed (1 = normal) */
   private speed = 1;
+  /** Replay speed (×1 / ×2 / ×4). */
+  private playback = 1;
   private finalDown = false;
   private baseZoom = 1;
 
@@ -199,6 +217,9 @@ export default class BattleScene extends Phaser.Scene {
       this.bridge.on("select", (s) => this.setSelection(s)),
       this.bridge.on("ability", (id) => this.queueInput({ t: 0, a: "ability", id })),
       this.bridge.on("end", () => this.queueInput({ t: 0, a: "end" })),
+      this.bridge.on("speed", (n) => {
+        this.playback = Math.max(1, Math.min(4, n));
+      }),
     ];
     this.events.once(Phaser.Scenes.Events.DESTROY, () => unsubs.forEach((u) => u()));
     const last = this.bridge.latest("load");
@@ -230,15 +251,18 @@ export default class BattleScene extends Phaser.Scene {
     if (d.key === this.key && d.mode === this.mode) return;
     this.defTheme = d.defTheme ?? DEFAULT_THEME;
     this.attTheme = d.attTheme ?? DEFAULT_THEME;
-    this.heroArt = new Map(d.heroes.map((h) => [h.id, h]));
-    if (d.mode !== "scout") void preloadVoices(d.heroes.map((h) => h.id)); // the rest load when first used
+    this.heroArt = new Map([
+      ...d.heroes.map((h) => [`att:${h.id}`, h] as const),
+      ...(d.defHeroes ?? []).map((h) => [`def:${h.id}`, h] as const),
+    ]);
+    if (d.mode !== "scout") void preloadVoices([...new Set([...d.heroes, ...(d.defHeroes ?? [])].map((h) => h.id))]); // the rest load when first used
     const s = d.setup;
     await ensureArt(this, [
       ...s.buildings.map((b) => Art.building(b.type as BuildingType, b.level, b.size, this.defTheme)),
       ...(s.walls.level > 0 ? [Art.wall(s.walls.level, this.defTheme)] : []),
       Art.pennant(this.defTheme.flag),
       ...s.troops.map((t) => Art.troop(t.id, this.attTheme)),
-      ...d.heroes.map((h) => Art.character(h.look?.art ?? h.artPath)),
+      ...[...d.heroes, ...(d.defHeroes ?? [])].map((h) => Art.character(h.look?.art ?? h.artPath)),
     ]);
     if (!this.alive) return;
 
@@ -250,6 +274,7 @@ export default class BattleScene extends Phaser.Scene {
     this.drawGround(d.layout);
     this.drawZone();
     for (const b of this.battle.blds) this.makeBld(b);
+    for (const u of this.battle.units) this.makeUnit(u, true); // the defending heroes at the Hero Hall
     this.setSelection(this.selection); // the zone shows once the battle is ready
     this.emitHud(true);
   }
@@ -275,6 +300,7 @@ export default class BattleScene extends Phaser.Scene {
     this.doneSent = false;
     this.hudAt = -1;
     this.speed = 1;
+    this.playback = 1;
     this.finalDown = false;
     this.tweens.timeScale = 1;
     this.time.timeScale = 1;
@@ -354,6 +380,7 @@ export default class BattleScene extends Phaser.Scene {
     const inp = { ...i, t: bt.tick } as BattleInput;
     if (!bt.input(inp)) return false;
     this.inputs.push(inp);
+    this.bridge.emit("inputs", [...this.inputs]);
     return true;
   }
 
@@ -416,7 +443,7 @@ export default class BattleScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ loop
   update(_t: number, realDelta: number) {
-    const delta = realDelta * this.speed;
+    const delta = realDelta * this.speed * (this.mode === "replay" ? this.playback : 1);
     this.now += delta;
     const bt = this.battle;
     if (!bt) return;
@@ -461,7 +488,8 @@ export default class BattleScene extends Phaser.Scene {
   private chatter() {
     if (this.mode === "scout" || this.battle?.ended) return;
     for (const v of this.units.values()) {
-      if (!v.heroId || this.now - v.voiceAt < CHATTER_MS) continue;
+      // the raiding heroes chatter; defenders only speak on abilities and when they fall
+      if (!v.heroId || v.side !== "att" || this.now - v.voiceAt < CHATTER_MS) continue;
       v.voiceAt = this.now;
       void playVoice(v.heroId, "battle");
     }
@@ -526,7 +554,8 @@ export default class BattleScene extends Phaser.Scene {
       if (ready) this.abilityReady.add(h.id);
       else this.abilityReady.delete(h.id);
     }
-    this.bridge.emit("hud", { tick: bt.tick, pct: bt.pct, stars: bt.stars, left, heroes, ended: bt.ended });
+    const defenders = bt.defenderUnits().map((u) => ({ id: u.type, alive: u.alive, hp: u.hp, maxHp: u.maxHp }));
+    this.bridge.emit("hud", { tick: bt.tick, pct: bt.pct, stars: bt.stars, left, heroes, defenders, ended: bt.ended });
     if (bt.ended && !this.doneSent && this.mode !== "scout" && !force) {
       this.doneSent = true;
       this.zoneGreen.setVisible(false);
@@ -565,7 +594,7 @@ export default class BattleScene extends Phaser.Scene {
           const ref = p.kind === "arrow" ? Art.arrow() : p.kind === "ball" ? Art.ball() : p.kind === "bomb" ? Art.bomb() : Art.orb();
           const img = this.add.image(0, 0, ref.key).setScale(artScale(ref)).setDepth(160000);
           this.projs.set(p.pid, img);
-          if (p.side === "def") {
+          if (p.side === "def" && p.from >= 0) {
             const v = this.blds.get(p.from);
             if (v) this.tweens.add({ targets: v.img, scaleY: { from: v.img.scaleY * 0.94, to: v.img.scaleY }, duration: 160 });
           }
@@ -721,10 +750,10 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------------------------ units
-  private makeUnit(u: Unit) {
+  private makeUnit(u: Unit, standing = false) {
     const old = this.units.get(u.uid);
     if (old) this.destroyUnit(old);
-    const hero = u.kind === "hero" ? this.heroArt.get(u.type) : null;
+    const hero = u.kind === "hero" ? this.heroArt.get(`${u.side}:${u.type}`) : null;
     const ref = hero ? Art.character(hero.look?.art ?? hero.artPath) : Art.troop(u.type, this.attTheme);
     if (!this.textures.exists(ref.key)) return;
     const h = hero ? HERO_H : (UNIT_H[u.type] ?? 38);
@@ -734,13 +763,17 @@ export default class BattleScene extends Phaser.Scene {
     const badge = hero ? dressHero(this, img, hero.look) : null;
     const baseTint = hero?.look?.tint ?? null;
     const ring = hero ? this.add.image(p.x, p.y, FX.ring).setDisplaySize(h * 0.8, h * 0.26).setAlpha(0.9) : null;
-    // landing: drop in from above with a squash
+    // defenders: a red ring so you can tell them from your own heroes
+    if (ring && u.side === "def") ring.setTint(0xf87171);
+    // landing: drop in from above with a squash (defenders are already standing there)
     const s = img.scale;
-    img.setScale(s * 1.25, s * 0.55);
-    this.tweens.add({ targets: img, scaleX: s, scaleY: s, duration: 260, ease: "Back.Out" });
+    if (!standing) {
+      img.setScale(s * 1.25, s * 0.55);
+      this.tweens.add({ targets: img, scaleX: s, scaleY: s, duration: 260, ease: "Back.Out" });
+    }
     this.units.set(u.uid, {
       img, badge, h, px: p.x, py: p.y, baseTint, flashUntil: 0, ghostAt: 0,
-      s, lunge: { v: 0 }, knock: 0, stepAt: 0, ring, heroId: hero ? u.type : null, voiceAt: this.now,
+      s, lunge: { v: 0 }, knock: 0, stepAt: 0, ring, heroId: hero ? u.type : null, voiceAt: this.now, side: u.side,
     });
   }
 
@@ -815,7 +848,8 @@ export default class BattleScene extends Phaser.Scene {
         const w = u.kind === "hero" ? 40 : 22;
         const top = p.y - bob - v.h - 6;
         bars.fillStyle(0x111827, 0.75).fillRect(p.x - w / 2 - 1, top - 1, w + 2, 6);
-        bars.fillStyle(u.kind === "hero" ? 0xfacc15 : 0x22c55e, 1).fillRect(p.x - w / 2, top, (w * u.hp) / u.maxHp, 4);
+        const col = u.side === "def" ? 0xf87171 : u.kind === "hero" ? 0xfacc15 : 0x22c55e;
+        bars.fillStyle(col, 1).fillRect(p.x - w / 2, top, (w * u.hp) / u.maxHp, 4);
       }
     }
 
@@ -851,7 +885,7 @@ export default class BattleScene extends Phaser.Scene {
       if (!img) continue;
       const f = Phaser.Math.Clamp((rt - p.t0) / Math.max(1, p.impact - p.t0), 0, 1);
       const a = W(p.fromX, p.fromY), b = W(p.toX, p.toY);
-      const lift = p.side === "def" ? 46 : 18; // shots leave the tower top / the archer's bow
+      const lift = p.fromUid < 0 && p.side === "def" ? 46 : 18; // shots leave the tower top / the archer's bow
       const arc = p.kind === "bomb" ? 80 : p.kind === "ball" ? 36 : p.kind === "arrow" ? 14 : 6;
       const x = a.x + (b.x - a.x) * f;
       const y = a.y - lift * (1 - f) + (b.y - 14 - a.y) * f - arc * 4 * f * (1 - f);
@@ -966,8 +1000,10 @@ export default class BattleScene extends Phaser.Scene {
     switch (e.name) {
       case "rage_slash": {
         banner("Rage Slash!", "#fca5a5");
-        for (const bid of e.bids.length ? e.bids : [-1]) {
-          const tgt = bid >= 0 ? footprintCenter(bt.blds[bid].x, bt.blds[bid].y, bt.blds[bid].size) : p;
+        const spots = e.uids?.length
+          ? e.uids.map((uid) => W(bt.units[uid].x, bt.units[uid].y))
+          : (e.bids.length ? e.bids : [-1]).map((bid) => (bid >= 0 ? footprintCenter(bt.blds[bid].x, bt.blds[bid].y, bt.blds[bid].size) : p));
+        for (const tgt of spots) {
           const g = this.add.graphics().setDepth(156000).setPosition(tgt.x, tgt.y - 30);
           g.lineStyle(14, 0xf97316, 1).beginPath().arc(0, 0, 66, Phaser.Math.DegToRad(200), Phaser.Math.DegToRad(340)).strokePath();
           g.lineStyle(5, 0xfef3c7, 1).beginPath().arc(0, 0, 58, Phaser.Math.DegToRad(210), Phaser.Math.DegToRad(330)).strokePath();
@@ -987,9 +1023,10 @@ export default class BattleScene extends Phaser.Scene {
         break;
       case "arrow_rain": {
         banner("Arrow Rain!", "#fbcfe8");
-        e.bids.forEach((bid, i) => {
-          const b = bt.blds[bid];
-          const c = footprintCenter(b.x, b.y, b.size);
+        const spots = e.uids?.length
+          ? e.uids.map((uid) => W(bt.units[uid].x, bt.units[uid].y))
+          : e.bids.map((bid) => footprintCenter(bt.blds[bid].x, bt.blds[bid].y, bt.blds[bid].size));
+        spots.forEach((c, i) => {
           for (let k = 0; k < 9; k++) {
             const a = this.add.image(c.x + (k - 4) * 9, c.y - 300, Art.arrow().key).setScale(0.85).setAngle(90).setTint(0xfbcfe8).setDepth(160000);
             this.tweens.add({

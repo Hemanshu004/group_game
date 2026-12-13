@@ -18,7 +18,9 @@ import type { AttackStatus } from "@/lib/game/battle";
 
 const loadScene = () => import("@/game/scenes/WorldMapScene").then((m) => m.default);
 
-type Row = Pick<Player, "id" | "display_name" | "is_bot" | "character_id" | "town_hall_level" | "trophies" | "map_spot">;
+type Row = Pick<Player, "id" | "display_name" | "is_bot" | "character_id" | "town_hall_level" | "trophies" | "map_spot"> & {
+  shield_until: string | null;
+};
 type HeroRow = { player_id: string; character_id: string; level: number; stars: number };
 type GearRow = Pick<Gear, "slot" | "rarity" | "level" | "equipped_on"> & { player_id: string };
 
@@ -38,7 +40,7 @@ export default function WorldMapPage() {
     const sb = supabaseBrowser();
     const [{ data }, { data: h }, { data: g }] = await Promise.all([
       sb.from("players")
-        .select("id, display_name, is_bot, character_id, town_hall_level, trophies, map_spot")
+        .select("id, display_name, is_bot, character_id, town_hall_level, trophies, map_spot, shield_until")
         .order("map_spot"),
       sb.from("player_heroes").select("player_id, character_id, level, stars"),
       sb.from("player_gear").select("player_id, slot, rarity, level, equipped_on").not("equipped_on", "is", null),
@@ -65,6 +67,7 @@ export default function WorldMapPage() {
           characterId: c?.id ?? null,
           look,
           theme: themeOf(r.character_id),
+          shielded: Boolean(r.shield_until && Date.parse(r.shield_until) > Date.now()),
         };
       }),
     );
@@ -131,6 +134,7 @@ export default function WorldMapPage() {
                   {hero && <Pill>Lv {hero.level} · <Stars n={hero.stars} max={config?.stars.max ?? 5} /></Pill>}
                   <Pill>🏛️ TH {r.town_hall_level}</Pill>
                   <Pill>🏆 {r.trophies}</Pill>
+                  {st?.code === "shielded" && <Pill className="bg-sky-100 text-sky-700">🛡️ Shield</Pill>}
                   {r.is_bot && <Pill className="bg-red-100 text-red-700">Test bot</Pill>}
                 </div>
               </div>
