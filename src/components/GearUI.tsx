@@ -101,7 +101,7 @@ export function GearPicker({
 
           {items.length === 0 && (
             <p className="mt-4 rounded-2xl bg-slate-50 p-4 text-center text-sm font-bold text-slate-500">
-              No {s.label.toLowerCase()} pieces yet. Gear comes from raid chests (one per 3-star raid) and the shop.
+              No {s.label.toLowerCase()} pieces yet. Gear comes from raid chests (one per 3-star raid).
             </p>
           )}
 

@@ -369,7 +369,105 @@ export function DevTools() {
           />
         ))}
       </div>
+
+      <AdminLog refreshKey={msg} />
+      <LaunchReset busy={busy} onRun={() => run("LAUNCH RESET done", "admin_launch_reset", { p_confirm: "RESET" })} />
     </Panel>
+  );
+}
+
+interface LogRow {
+  id: number;
+  action: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+const LOG_LABEL: Record<string, string> = {
+  give_gold: "💰 Gave gold",
+  finish_all_timers: "⏩ Finished all timers",
+  launch_reset: "🚀 LAUNCH RESET",
+};
+
+/** Admin actions (give gold, finish timers, launch reset), newest first. */
+function AdminLog({ refreshKey }: { refreshKey: string | null }) {
+  const [rows, setRows] = useState<LogRow[]>([]);
+  useEffect(() => {
+    void supabaseBrowser()
+      .from("admin_log")
+      .select("id, action, details, created_at")
+      .order("id", { ascending: false })
+      .limit(20)
+      .then(({ data }) => setRows((data ?? []) as LogRow[]));
+  }, [refreshKey]);
+  return (
+    <details className="mt-5 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-bold">📒 Admin log <span className="font-normal text-slate-500">· last 20 admin actions</span></summary>
+      <ul className="mt-2 space-y-1">
+        {rows.length === 0 && <li className="text-slate-400">Nothing logged yet.</li>}
+        {rows.map((r) => (
+          <li key={r.id} className="rounded-lg bg-white px-2 py-1">
+            <span className="font-bold">{LOG_LABEL[r.action] ?? r.action}</span>{" "}
+            <span className="text-slate-500">
+              {r.action === "give_gold"
+                ? `${fmtGold(Number(r.details.amount ?? 0))} to ${String(r.details.name ?? "?")}`
+                : r.action === "finish_all_timers"
+                  ? `${String(r.details.players ?? 0)} players`
+                  : r.action === "launch_reset"
+                    ? `${String(r.details.players_reset ?? 0)} players reset, ${String(r.details.bots_deleted ?? 0)} bots deleted`
+                    : JSON.stringify(r.details)}
+            </span>{" "}
+            <span className="text-xs text-slate-400">{new Date(r.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** One-time "start fresh for launch" with a typed confirmation. */
+function LaunchReset({ busy, onRun }: { busy: boolean; onRun: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  return (
+    <div className="mt-5 rounded-2xl border-2 border-red-300 bg-red-50 p-3">
+      <p className="font-display text-xl text-red-700">🚀 Launch reset</p>
+      <p className="text-sm text-red-800">
+        Deletes all test bots, every battle, feed line and gold history, and puts <b>every player (you too)</b> back to
+        the start: starting gold, Town Hall 1, all buildings Lv 1, empty army, only Hemanshu Lv 1, 0 trophies, no
+        stars / shards / gear. Keeps the allowlist, character links, birthdays, village colours, config and voice files.
+        <b> This cannot be undone.</b>
+      </p>
+      {!open ? (
+        <Button variant="danger" className="mt-2" disabled={busy} onClick={() => setOpen(true)}>
+          🚀 LAUNCH RESET…
+        </Button>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <input
+            autoFocus
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder='Type "RESET"'
+            className="w-36 rounded-lg border-2 border-red-300 bg-white px-2 py-1 font-mono font-bold"
+          />
+          <Button
+            variant="danger"
+            disabled={busy || typed !== "RESET"}
+            onClick={() => {
+              onRun();
+              setOpen(false);
+              setTyped("");
+            }}
+          >
+            Reset everything
+          </Button>
+          <Button variant="ghost" onClick={() => { setOpen(false); setTyped(""); }}>
+            Cancel
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -155,7 +155,7 @@ export default function CharactersPage() {
           <Pill className="bg-white">🔨 {freeBuilders}/{state.builders} builders free</Pill>
           {next ? (
             <Pill className="bg-yellow-100 text-yellow-900">
-              Next unlock: <GoldCoin className="h-4 w-4" /> {fmtGold(next.gold)} · Town Hall {next.required_th}
+              Next unlock: <GoldCoin className="h-4 w-4" /> {fmtGold(next.gold)}
             </Pill>
           ) : (
             <Pill className="bg-green-100 text-green-800">All 6 unlocked!</Pill>
@@ -169,7 +169,6 @@ export default function CharactersPage() {
               c={c}
               cfg={state.config}
               next={next}
-              th={state.town_hall_level}
               gold={state.gold}
               serverNow={serverNow}
               busy={busy}
@@ -224,7 +223,7 @@ export default function CharactersPage() {
           subtitle={`for ${characters[reveal.character].name}. Collect shards to raise stars ⭐`}
           onClose={() => setReveal(null)}
         >
-          <CharacterArt src={characters[reveal.character].art_path} name={characters[reveal.character].name} width={190} />
+          <CharacterArt src={characters[reveal.character].art_path} name={characters[reveal.character].name} voiceId={reveal.character} width={190} />
         </Reveal>
       )}
       <Toast message={toast} />

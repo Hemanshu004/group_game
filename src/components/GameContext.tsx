@@ -7,6 +7,7 @@ import type { CharacterDef, MyStatus, Player, TroopDef, Village } from "@/lib/ga
 import { themeFor, type VillageColorRow, type VillageTheme } from "@/lib/game/themes";
 import { fmtGold } from "@/lib/game/format";
 import { Toast } from "./ui";
+import { setVoicePlayer } from "@/lib/audio/voice";
 import { skinDef, type ProgressionConfig, type SkinDef } from "@/lib/game/progression";
 
 interface GameState {
@@ -47,6 +48,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const [me, setMe] = useState<Player | null>(null);
+  // voice settings are kept per player
+  useEffect(() => setVoicePlayer(me?.id), [me?.id]);
   const [characters, setCharacters] = useState<Record<string, CharacterDef>>({});
   const [isAdmin, setIsAdmin] = useState(false);
   const [groupName, setGroupName] = useState("Gang Clash");

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useGame } from "@/components/GameContext";
 import { CharacterArt } from "@/components/CharacterArt";
 import { DevTools } from "@/components/DevTools";
+import { VoiceSettingsPanel } from "@/components/VoiceSettingsPanel";
 import { Button, Panel, Title } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { ROLE_LABEL } from "@/lib/game/characters";
@@ -33,7 +34,7 @@ export default function SettingsPage() {
           <Title>My character</Title>
           {me && myCharacter && (
             <div className="mt-2 flex flex-wrap items-center gap-5">
-              <CharacterArt src={skinArt(myCharacter, skinOf(me?.id, myCharacter.id))} name={myCharacter.name} width={110} skin={skinOf(me?.id, myCharacter.id)} />
+              <CharacterArt src={skinArt(myCharacter, skinOf(me?.id, myCharacter.id))} name={myCharacter.name} voiceId={myCharacter.id} width={110} skin={skinOf(me?.id, myCharacter.id)} />
               <div className="flex-1">
                 <p className="font-display text-2xl" style={{ color: myCharacter.color }}>{myCharacter.name}</p>
                 <p className="font-bold text-slate-600">
@@ -53,6 +54,8 @@ export default function SettingsPage() {
             </div>
           )}
         </Panel>
+
+        <VoiceSettingsPanel testId={myCharacter?.id} />
 
         {isAdmin && <DevTools />}
       </div>

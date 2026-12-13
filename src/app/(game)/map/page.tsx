@@ -12,7 +12,9 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { ROLE_LABEL } from "@/lib/game/characters";
 import { Stars } from "@/components/GearUI";
 import { heroLook, heroStats, skinArt, statRows } from "@/lib/game/progression";
-import type { FeedItem, Gear, Player } from "@/lib/game/types";
+import type { Gear, Player } from "@/lib/game/types";
+import { FeedToasts } from "@/components/FeedToasts";
+import type { AttackStatus } from "@/lib/game/battle";
 
 const loadScene = () => import("@/game/scenes/WorldMapScene").then((m) => m.default);
 
@@ -25,20 +27,19 @@ export default function WorldMapPage() {
   const router = useRouter();
   const [bridge] = useState(() => new Bridge<MapEvents>());
   const [rows, setRows] = useState<Row[]>([]);
-  const [feed, setFeed] = useState<FeedItem[]>([]);
   const [heroRows, setHeroRows] = useState<HeroRow[]>([]);
   const [gearRows, setGearRows] = useState<GearRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const [attack, setAttack] = useState<{ id: string; s: AttackStatus } | null>(null);
 
   const load = useCallback(async () => {
     if (!me || !Object.keys(characters).length) return;
     const sb = supabaseBrowser();
-    const [{ data }, { data: f }, { data: h }, { data: g }] = await Promise.all([
+    const [{ data }, { data: h }, { data: g }] = await Promise.all([
       sb.from("players")
         .select("id, display_name, is_bot, character_id, town_hall_level, trophies, map_spot")
         .order("map_spot"),
-      sb.from("feed").select("id, kind, text, created_at").order("created_at", { ascending: false }).limit(6),
       sb.from("player_heroes").select("player_id, character_id, level, stars"),
       sb.from("player_gear").select("player_id, slot, rarity, level, equipped_on").not("equipped_on", "is", null),
     ]);
@@ -46,7 +47,6 @@ export default function WorldMapPage() {
     setGearRows((g ?? []) as GearRow[]);
     const list = (data ?? []) as Row[];
     setRows(list);
-    setFeed((f ?? []) as FeedItem[]);
     bridge.emit(
       "players",
       list.map<MapPlayer>((r) => {
@@ -62,6 +62,7 @@ export default function WorldMapPage() {
           spot: r.map_spot,
           characterArt: look?.art ?? null,
           characterColor: c?.color ?? null,
+          characterId: c?.id ?? null,
           look,
           theme: themeOf(r.character_id),
         };
@@ -83,7 +84,20 @@ export default function WorldMapPage() {
     [bridge],
   );
 
+  // may I attack the village I tapped (and if not, why)?
+  useEffect(() => {
+    if (!selected || selected === me?.id) return;
+    let live = true;
+    void supabaseBrowser()
+      .rpc("attack_status", { p_target: selected })
+      .then(({ data, error }) => live && !error && setAttack({ id: selected, s: data as AttackStatus }));
+    return () => {
+      live = false;
+    };
+  }, [selected, me?.id]);
+
   const r = rows.find((x) => x.id === selected);
+  const st = attack && attack.id === selected ? attack.s : null;
   const c = r?.character_id ? characters[r.character_id] : null;
   const isMe = r?.id === me?.id;
   const skin = r && c ? skinOf(r.id, c.id) : null;
@@ -94,21 +108,14 @@ export default function WorldMapPage() {
     <>
       <PhaserGame loadScene={loadScene} bridge={bridge} background="#3b9ad9" />
 
-      {feed.length > 0 && !r && (
-        <div className="pointer-events-none fixed bottom-3 left-3 z-10 hidden max-w-xs flex-col gap-1 sm:flex">
-          {feed.map((f) => (
-            <div key={f.id} className="rounded-xl bg-white/85 px-3 py-1.5 text-xs font-bold text-slate-700 shadow">
-              {f.text}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* group feed: new events as toasts + 📜 Activity (hidden on phones while a village popup is open) */}
+      <FeedToasts className="bottom-3" hidden={Boolean(r)} />
 
       {r && (
         <div className="fixed inset-x-0 bottom-0 z-20 flex justify-center p-3 sm:bottom-auto sm:left-auto sm:right-3 sm:top-28 sm:p-0">
           <Panel className="w-full max-w-sm">
             <div className="flex gap-3">
-              {c && <CharacterArt src={skinArt(c, skin)} name={c.name} width={80} skin={skin} className="-my-2" />}
+              {c && <CharacterArt src={skinArt(c, skin)} name={c.name} voiceId={c.id} width={80} skin={skin} className="-my-2" />}
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="font-display truncate text-2xl">{c?.name ?? r.display_name}</h3>
@@ -156,12 +163,23 @@ export default function WorldMapPage() {
               ) : (
                 <>
                   <Button variant="ghost" onClick={() => router.push(`/visit?id=${r.id}`)}>Visit</Button>
-                  <Button variant="danger" disabled title="Coming in Phase 3">Attack</Button>
+                  <Button
+                    variant="danger"
+                    disabled={!st?.ok}
+                    title={st?.reason ?? "Scout and attack"}
+                    onClick={() => router.push(`/attack?id=${r.id}`)}
+                  >
+                    {st && !st.ok ? "🚫 Attack" : "Attack"}
+                  </Button>
                 </>
               )}
               <Button variant="ghost" onClick={() => setShowProfile((v) => !v)}>Profile</Button>
             </div>
-            {!isMe && <p className="mt-2 text-center text-xs text-slate-400">Attacking unlocks in the next update.</p>}
+            {!isMe && st && (
+              <p className={`mt-2 text-center text-xs font-bold ${st.ok ? "text-slate-400" : "text-red-600"}`}>
+                {st.ok ? "⚔️ Ready to attack" : `🚫 ${st.reason}`}
+              </p>
+            )}
           </Panel>
         </div>
       )}

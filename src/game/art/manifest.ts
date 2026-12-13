@@ -2,7 +2,10 @@ import type { BuildingType } from "@/lib/game/types";
 import { buildingSvg, wallSegmentSvg } from "./buildings";
 import { troopSvg } from "./troops";
 import {
-  builderSvg, bushSvg, dustSvg, flowersSvg, grassTileSvg, hammerSvg, pathTileSvg, rockSvg, shoreTileSvg, sparkleSvg, treeSvg, waterTileSvg,
+  arrowSvg, ballSvg, bombSvg, coinSvg, flameSvg, meteorSvg, orbSvg, rubbleSvg, smokeSvg, tileMarkSvg, tombstoneSvg,
+} from "./battle";
+import {
+  builderHutSvg, builderSvg, bushSvg, deadTreeSvg, dustSvg, mushroomSvg, pennantSvg, snowSvg, villagerSvg, flowersSvg, grassTileSvg, hammerSvg, pathTileSvg, rockSvg, shoreTileSvg, sparkleSvg, treeSvg, waterTileSvg,
 } from "./scenery";
 import { DEFAULT_THEME, type VillageTheme } from "@/lib/game/themes";
 
@@ -46,7 +49,25 @@ export const Art = {
   flowers: (variant: number): ArtRef => svgArt(`flowers-${variant % 5}`, () => flowersSvg(variant % 5)),
   tree: (variant: number): ArtRef => svgArt(`tree-${variant % 3}`, () => treeSvg(variant % 3)),
   rock: (): ArtRef => svgArt("rock", rockSvg),
+  deadTree: (): ArtRef => svgArt("dead-tree", deadTreeSvg),
+  mushroom: (): ArtRef => svgArt("mushroom", mushroomSvg),
+  pennant: (color: string): ArtRef => svgArt(`pennant-${color}`, () => pennantSvg(color)),
+  villager: (v: number): ArtRef => svgArt(`villager-${v % 5}`, () => villagerSvg(v % 5)),
+  builderHut: (theme: VillageTheme = DEFAULT_THEME): ArtRef => svgArt(`builder-hut-${theme.id}`, () => builderHutSvg(theme.roof)),
+  snow: (): ArtRef => svgArt("snow", snowSvg),
   bush: (): ArtRef => svgArt("bush", bushSvg),
+  // battle
+  rubble: (size: number): ArtRef => svgArt(`rubble-${size}`, () => rubbleSvg(size)),
+  tombstone: (): ArtRef => svgArt("tombstone", tombstoneSvg),
+  arrow: (): ArtRef => svgArt("arrow", arrowSvg),
+  ball: (): ArtRef => svgArt("ball", ballSvg),
+  bomb: (): ArtRef => svgArt("bomb", bombSvg),
+  orb: (): ArtRef => svgArt("orb", orbSvg),
+  meteor: (): ArtRef => svgArt("meteor", meteorSvg),
+  coin: (): ArtRef => svgArt("coin", coinSvg),
+  flame: (): ArtRef => svgArt("flame", flameSvg),
+  smoke: (): ArtRef => svgArt("smoke", smokeSvg),
+  tileMark: (): ArtRef => svgArt("tile-mark", tileMarkSvg),
   /** Fixed character art from public/assets/characters (512×640). */
   character: (artPath: string): ArtRef => ({
     key: `char-${artPath}`,

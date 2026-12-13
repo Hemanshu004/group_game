@@ -24,37 +24,117 @@ export function pathTileSvg(): string {
   return svg(TILE_W, TILE_H, diamond("#d6b27a", "#c49a5c"));
 }
 
+let uid = 0;
+const rg = (id: string, c0: string, c1: string, fx = "35%", fy = "30%") =>
+  `<radialGradient id="${id}" fx="${fx}" fy="${fy}"><stop offset="0" stop-color="${c0}"/><stop offset="1" stop-color="${c1}"/></radialGradient>`;
+
+/** Soft painted tree: round crown with a light side, trunk, soft shadow. */
 export function treeSvg(variant: number): string {
-  const greens = ["#2f9e44", "#37b24d", "#2b8a3e"];
+  const greens = ["#3fae4f", "#4cbb57", "#349a45"];
   const g = greens[variant % greens.length];
+  const id = `t${variant}${++uid}`;
   return svg(
-    56, 84,
-    `<ellipse cx="28" cy="78" rx="18" ry="6" fill="rgba(0,0,0,0.18)"/>` +
-      `<rect x="24" y="52" width="8" height="26" rx="3" fill="#8b5a2b" stroke="rgba(40,24,10,0.45)"/>` +
-      `<circle cx="18" cy="44" r="14" fill="${shade(g, -0.12)}" stroke="rgba(20,40,20,0.4)"/>` +
-      `<circle cx="38" cy="42" r="14" fill="${shade(g, -0.18)}" stroke="rgba(20,40,20,0.4)"/>` +
-      `<circle cx="28" cy="28" r="18" fill="${g}" stroke="rgba(20,40,20,0.4)"/>` +
-      `<circle cx="22" cy="22" r="6" fill="${shade(g, 0.25)}" opacity="0.6"/>`,
+    60, 88,
+    `<defs>${rg(id, shade(g, 0.35), shade(g, -0.25))}${rg(id + "b", shade(g, 0.15), shade(g, -0.35))}</defs>` +
+      `<ellipse cx="31" cy="81" rx="20" ry="6" fill="rgba(20,50,10,0.25)"/>` +
+      `<path d="M26 80 q2 -14 1 -28 h7 q-1 14 2 28 z" fill="#8b5a2b"/><path d="M30 80 q1 -14 0 -28 h4 q-1 14 2 28 z" fill="#6f4520"/>` +
+      `<circle cx="18" cy="46" r="14" fill="url(#${id}b)"/>` +
+      `<circle cx="42" cy="45" r="14" fill="url(#${id}b)"/>` +
+      `<circle cx="30" cy="30" r="20" fill="url(#${id})"/>` +
+      `<circle cx="22" cy="23" r="6" fill="#ffffff" opacity="0.18"/>` +
+      `<path d="M12 50 q18 10 36 0" fill="none" stroke="rgba(10,40,10,0.18)" stroke-width="3"/>`,
   );
 }
 
 export function rockSvg(): string {
+  const id = `r${++uid}`;
   return svg(
-    40, 28,
-    `<ellipse cx="20" cy="23" rx="16" ry="5" fill="rgba(0,0,0,0.15)"/>` +
-      `<path d="M6 22 L10 10 L20 5 L31 9 L35 21 Z" fill="#a8a29e" stroke="rgba(40,24,10,0.45)" stroke-width="1.5"/>` +
-      `<path d="M20 5 L22 14 L35 21" fill="none" stroke="#78716c" stroke-width="1.5"/>`,
+    44, 32,
+    `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6d3d1"/><stop offset="1" stop-color="#78716c"/></linearGradient></defs>` +
+      `<ellipse cx="22" cy="27" rx="18" ry="5" fill="rgba(20,40,10,0.22)"/>` +
+      `<path d="M5 25 Q6 12 13 9 Q20 3 29 7 Q38 10 39 24 Q22 30 5 25 Z" fill="url(#${id})" stroke="rgba(40,30,20,0.25)" stroke-width="1"/>` +
+      `<path d="M13 10 Q19 6 26 8" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="2" stroke-linecap="round"/>` +
+      `<path d="M27 9 Q26 17 36 22" fill="none" stroke="rgba(60,50,40,0.25)" stroke-width="1.5"/>`,
   );
 }
 
 export function bushSvg(): string {
+  const id = `u${++uid}`;
   return svg(
-    40, 30,
-    `<ellipse cx="20" cy="26" rx="15" ry="4" fill="rgba(0,0,0,0.15)"/>` +
-      `<circle cx="13" cy="18" r="8" fill="#2f9e44" stroke="rgba(20,40,20,0.4)"/>` +
-      `<circle cx="27" cy="18" r="8" fill="#2b8a3e" stroke="rgba(20,40,20,0.4)"/>` +
-      `<circle cx="20" cy="13" r="9" fill="#40c057" stroke="rgba(20,40,20,0.4)"/>`,
+    44, 34,
+    `<defs>${rg(id, "#7bd36f", "#2f8a3a")}</defs>` +
+      `<ellipse cx="22" cy="29" rx="17" ry="4.5" fill="rgba(20,50,10,0.22)"/>` +
+      `<circle cx="13" cy="20" r="9" fill="url(#${id})"/>` +
+      `<circle cx="31" cy="20" r="9" fill="url(#${id})"/>` +
+      `<circle cx="22" cy="14" r="11" fill="url(#${id})"/>` +
+      `<circle cx="18" cy="9" r="1.8" fill="#fca5a5"/><circle cx="28" cy="15" r="1.8" fill="#fca5a5"/><circle cx="12" cy="18" r="1.8" fill="#fca5a5"/>`,
   );
+}
+
+/** A leafless, twisty old tree (worth a bit more gold to clear). */
+export function deadTreeSvg(): string {
+  return svg(
+    56, 76,
+    `<ellipse cx="28" cy="70" rx="16" ry="5" fill="rgba(20,40,10,0.22)"/>` +
+      `<path d="M24 70 q3 -18 -2 -30 q-8 -6 -12 -16 M24 46 q8 -10 18 -12 q6 -6 6 -14 M26 56 q10 -2 16 6 M22 38 q-4 -12 2 -22" ` +
+      `fill="none" stroke="#6b4f3a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M24 70 q3 -18 -2 -30" fill="none" stroke="#8a6a50" stroke-width="2" stroke-linecap="round"/>` +
+      `<path d="M10 24 l-4 -4 M48 20 l4 -5 M24 16 l-3 -5" stroke="#6b4f3a" stroke-width="3" stroke-linecap="round"/>`,
+  );
+}
+
+/** A little cluster of red-capped mushrooms. */
+export function mushroomSvg(): string {
+  const one = (x: number, y: number, r: number) =>
+    `<rect x="${x - r * 0.35}" y="${y - r * 0.2}" width="${r * 0.7}" height="${r * 1.1}" rx="${r * 0.3}" fill="#fef3c7" stroke="rgba(60,40,20,0.3)" stroke-width="0.8"/>` +
+    `<path d="M${x - r} ${y} a${r} ${r * 0.85} 0 0 1 ${2 * r} 0 z" fill="#ef4444" stroke="rgba(80,20,20,0.35)" stroke-width="0.8"/>` +
+    `<circle cx="${x - r * 0.4}" cy="${y - r * 0.4}" r="${r * 0.18}" fill="#fff"/><circle cx="${x + r * 0.3}" cy="${y - r * 0.55}" r="${r * 0.14}" fill="#fff"/>`;
+  return svg(40, 30, `<ellipse cx="20" cy="26" rx="14" ry="3.5" fill="rgba(20,40,10,0.2)"/>` + one(13, 18, 7) + one(25, 15, 9) + one(32, 22, 5));
+}
+
+/** A waving flag cloth (origin at the pole: 0, 0.5). */
+export function pennantSvg(color: string): string {
+  return svg(26, 16, `<path d="M1 1 Q13 4 25 8 Q13 12 1 15 Z" fill="${color}" stroke="rgba(40,24,10,0.35)" stroke-width="1"/><path d="M1 3 Q10 5 18 8" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="1.5"/>`);
+}
+
+/** Small villager (original chibi), shirt colour by variant. */
+export function villagerSvg(variant: number): string {
+  const shirts = ["#0ea5e9", "#f59e0b", "#10b981", "#e11d48", "#8b5cf6"];
+  const hair = ["#3f2a17", "#111827", "#7c2d12", "#a16207", "#1f2937"];
+  const c = shirts[variant % shirts.length], hh = hair[variant % hair.length];
+  const o = `stroke="#1f2937" stroke-width="1.4" stroke-linejoin="round"`;
+  return svg(
+    28, 40,
+    `<ellipse cx="14" cy="37" rx="8" ry="2.5" fill="rgba(0,0,0,0.22)"/>` +
+      `<rect x="9" y="27" width="4" height="9" rx="2" fill="#475569" ${o}/><rect x="15" y="27" width="4" height="9" rx="2" fill="#475569" ${o}/>` +
+      `<rect x="6" y="17" width="16" height="13" rx="5" fill="${c}" ${o}/>` +
+      `<circle cx="14" cy="11" r="7" fill="#f2c29b" ${o}/>` +
+      `<path d="M7 10 q1 -7 7 -7 q6 0 7 7 q-3 -3 -7 -3 q-4 0 -7 3 z" fill="${hh}"/>` +
+      `<circle cx="11.5" cy="12" r="0.9" fill="#1f2937"/><circle cx="16.5" cy="12" r="0.9" fill="#1f2937"/>` +
+      (variant % 2 ? `<rect x="19" y="20" width="6" height="6" rx="1" fill="#a16207" ${o}/>` : `<path d="M10 15 q4 2 8 0" stroke="#1f2937" stroke-width="1" fill="none"/>`),
+  );
+}
+
+/** Builder's hut: a little round-roofed workshop in the village colour. */
+export function builderHutSvg(roof: string): string {
+  const id = `h${++uid}`;
+  return svg(
+    72, 70,
+    `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(roof, 0.25)}"/><stop offset="1" stop-color="${shade(roof, -0.2)}"/></linearGradient></defs>` +
+      `<ellipse cx="38" cy="62" rx="30" ry="8" fill="rgba(20,40,10,0.22)"/>` +
+      `<path d="M14 58 L14 34 L36 46 L36 66 Z" fill="#c2864a" stroke="rgba(40,24,10,0.3)"/>` +
+      `<path d="M36 66 L36 46 L60 34 L60 56 Z" fill="#9a6535" stroke="rgba(40,24,10,0.3)"/>` +
+      `<path d="M20 61 v-12 a5 5 0 0 1 10 5 v12 z" fill="#4a2e17"/>` +
+      `<path d="M8 36 Q22 16 37 8 Q52 16 66 36 Q50 50 36 48 Q22 50 8 36 Z" fill="url(#${id})" stroke="rgba(40,24,10,0.3)"/>` +
+      `<path d="M37 8 L36 48" stroke="rgba(255,255,255,0.35)" stroke-width="1.5"/>` +
+      `<rect x="48" y="16" width="6" height="12" fill="#78716c"/>` +
+      // hammer sign
+      `<rect x="44" y="44" width="12" height="9" rx="2" fill="#fde68a" stroke="#78350f"/><path d="M47 51 l5 -5 M49 45 h5" stroke="#374151" stroke-width="1.6"/>`,
+  );
+}
+
+export function snowSvg(): string {
+  return svg(8, 8, `<circle cx="4" cy="4" r="3" fill="#ffffff" opacity="0.9"/>`);
 }
 
 /** Pond / stream water tile (variant shifts the ripple so water doesn't look tiled). */

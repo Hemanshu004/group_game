@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   title: "Gang Clash",
   description: "A private village & raid game for six friends.",
   applicationName: "Gang Clash",
-  appleWebApp: { capable: true, title: "Gang Clash", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "Gang Clash", statusBarStyle: "black" },
   icons: { icon: "/icon.svg", apple: "/icons/icon-192.png" },
 };
 
@@ -20,7 +20,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  viewportFit: "cover",
+  // "auto" keeps everything inside the safe area: no buttons under the iPhone notch in landscape
+  viewportFit: "auto",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

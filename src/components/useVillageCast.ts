@@ -21,7 +21,7 @@ export function useVillageCast(village: Village | null, ownedIds: string[]) {
     const chief: VillageChief | null = owner
       ? (() => {
           const look = heroLook(owner, skinOf(ownerId, owner.id));
-          return { artPath: look.art, look, label: `${owner.name}'s village` };
+          return { id: owner.id, artPath: look.art, look, label: `${owner.name}'s village` };
         })()
       : null;
     const heroes: VillageHero[] = ownedIds
@@ -30,7 +30,7 @@ export function useVillageCast(village: Village | null, ownedIds: string[]) {
       .filter(Boolean)
       .map((c) => {
         const look = heroLook(c, skinOf(ownerId, c.id));
-        return { artPath: look.art, look };
+        return { id: c.id, artPath: look.art, look };
       });
     return { chief, heroes, theme: themeOf(ownerChar) };
   }, [characters, skinOf, themeOf, ownerId, ownerChar, ownedIds]);

@@ -13,7 +13,7 @@ Players: Hemanshu (admin), Shailendra, Aarya, Subhash, Nirmal, Kanishka.
 
 ## 1. Tech stack (use exactly this)
 
-- **App shell:** Next.js (App Router) + TypeScript + Tailwind — login, menus, shop, leaderboard, settings
+- **App shell:** Next.js (App Router) + TypeScript + Tailwind — login, menus, leaderboard, settings
 - **Game rendering:** **Phaser 3** inside a React component — isometric village, world map, battles
 - **Backend:** Supabase (existing project) — Postgres, Auth (Google), Realtime, Storage, Edge Functions (Deno), pg_cron
 - **Battle logic:** one shared, deterministic TypeScript module (`/shared/battle`) used by BOTH the browser (to play the battle) and a Supabase Edge Function (to re-run and verify it). Seeded RNG, fixed tick rate, no `Math.random`, no floats that drift (use integers / fixed-point).
@@ -33,13 +33,13 @@ Players: Hemanshu (admin), Shailendra, Aarya, Subhash, Nirmal, Kanishka.
 
 ## 3. Golden rules
 
-1. Build **phase by phase** (section 12). Stop after each phase with: what was built, migrations
+1. Build **phase by phase** (section 11). Stop after each phase with: what was built, migrations
    to run (in order), and a test checklist.
 2. All gold / trophy / upgrade changes happen **server-side** (Postgres functions or Edge
    Functions) in transactions; every gold change writes a row to `transactions`.
 3. Row Level Security on every table; only allowlisted members can read anything.
 4. Max 6 players + admin-only test bots (`is_bot = true`, visible only to admin).
-5. Admin-only **Dev tools** in Settings: give gold, finish all timers, reset attacks, add/delete
+5. Admin-only **Dev tools** in Settings: give gold, finish all timers (both logged in `admin_log`, shown as 📒 Admin log), **🚀 LAUNCH RESET** (typed "RESET": deletes test bots, battles, feed and gold history; every real player back to the start; keeps allowlist, character links, birthdays, colours, config, voice files), add/delete
    test bots, force weekly reset, link characters, give shards / gear chests, set birthdays,
    make a test champion, edit `hero_progression_config` and `economy_config`, edit village colours,
    reset my own progress. Hidden from everyone else.
@@ -111,8 +111,12 @@ Players: Hemanshu (admin), Shailendra, Aarya, Subhash, Nirmal, Kanishka.
 - **Screen layout:** top tabs World · Village · Leaderboard · Settings; top-left player card (avatar,
   name, player level = 1 + every upgrade done); top-right stacked Gold (current / storage bar),
   Trophies, Builders free; bottom-left ⚔️ Attack (opens the World map until Phase 3); bottom-right
-  🦸 Heroes and 🛒 Shop (red badge when something is new/affordable). Chunky buttons with a 3D edge;
+  one big 🦸 Heroes button (red badge when a hero is affordable or a chest is waiting). **No shop.** Chunky buttons with a 3D edge;
   compact on landscape phones.
+- **Group feed as toasts** (bottom-left of the World map and the Village): only new events pop up
+  (last seen id per player on the device, so a reload never replays old lines; checked every 10 s);
+  each slides in, stays 10 s, fades out; max 3 at a time (newest on top, older fade early); tap to
+  dismiss. A small **📜 Activity** button opens the last 50 events.
 - Buildings (all names original-friendly; level caps set by Town Hall):
 
 | Building | Purpose |
@@ -138,6 +142,16 @@ Players: Hemanshu (admin), Shailendra, Aarya, Subhash, Nirmal, Kanishka.
   the troop joins the army at once (no timer, no queue). Army Camp capacity limits total housing
   ("Army 12/20"). Trained troops walk around and idle on the Army Camps. Troops used in a battle are
   gone afterwards (retrain before the next one).
+- **Look & life (soft painted style, original art):** one baked soft-grass ground texture (no visible tile
+  grid; colour noise, faint checker, tufts, soft paths/pond, a brighter patch + soft shading under each
+  slot); buildings with gradients, thin soft outlines, curved roofs, planks/stones; waving flag cloths and
+  Town Hall chimney smoke; builder huts (one per builder) whose builders walk to the building being upgraded
+  (or the Hero Hall for hero upgrades) and hammer there; villagers walking the paths; trained troops round a
+  flickering campfire on each army camp; owned heroes strolling by the Hero Hall (~1.3× bigger, glow ring);
+  swaying trees, mine glints + coin pops when gold is ready, light motes, snow in Dec/Jan, cloud shadows.
+- **Obstacles:** 18 fixed rocks / bushes / trees / dead trees / mushrooms / flowers round the village
+  (`game_settings.village_obstacles`); tap to clear for a little gold (`economy_config.obstacles`,
+  `clear_obstacle`), they grow back after 8 h (`player_obstacles`).
 - Visit: any member can open a friend's village read-only from the world map (no army shown;
   test bots visible to the admin only).
 
@@ -149,20 +163,29 @@ enforced server-side.
 
 | Character | Role | HP | Damage/s | Range | Speed | Targets first |
 |---|---|---|---|---|---|---|
-| Hemanshu | Warrior | 900 | 90 | melee | medium | nearest building |
-| Shailendra | Tank | 1800 | 35 | melee | slow | defenses |
-| Aarya | Archer | 550 | 70 | 5 tiles | medium | nearest building |
-| Subhash | Rogue | 600 | 75 | melee | fast | gold mines / vaults |
-| Nirmal | Mage | 600 | 60 splash (1.5 tiles) | 3 tiles | medium | groups of buildings |
-| Kanishka | Healer | 800 | heals 60 HP/s to the most-hurt ally within 4 tiles; never attacks buildings | — | — | follows the army |
+| Hemanshu | Warrior | 2200 | 90 | melee | medium | nearest building |
+| Shailendra | Tank | 3000 | 45 | melee | slow | defenses |
+| Aarya | Archer | 1600 | 70 | 5 tiles | medium | nearest building |
+| Subhash | Rogue | 1800 | 75 | melee | fast | gold mines / vaults |
+| Nirmal | Mage | 1800 | 66 splash (1.5 tiles) | 3 tiles | medium | groups of buildings |
+| Kanishka | Healer | 2000 | heals 70 HP/s to the most-hurt ally within 4 tiles; never attacks buildings | — | — | follows the army |
 
-**Abilities** (tap the hero's portrait in battle; once per battle):
-- **Rage Slash** (Hemanshu): 600 damage to one target + all allies within 3 tiles deal +30% damage for 5s.
-- **Iron Wall** (Shailendra): all defenses within 6 tiles must target him for 6s; he takes 50% less damage.
-- **Arrow Rain** (Aarya): 250 damage to up to 5 buildings within 6 tiles.
-- **Gold Heist** (Subhash): dashes to the nearest gold building, untargetable for 3s; that building drops +20% loot.
-- **Meteor** (Nirmal): 1s warning circle, then 450 splash damage in a 2-tile radius.
-- **Healing Bloom** (Kanishka): heals all allies within 4 tiles for 800 HP total over 5s (green glow).
+**Abilities** (tap the hero's portrait in battle) are on a **cooldown**, not once per battle: first use
+**5 s after the drop**, then again every **40 s** — per hero in `character_defs.ability_cooldown_seconds`
+/ `ability_first_seconds` (counted in ticks by the shared engine, so verification stays deterministic).
+About 3–4 uses per battle, so each use is weaker (migration 14: damage ×0.5, healing/shields ×0.4,
+durations ×0.7; Gold Heist's loot bonus doesn't stack across uses):
+- **Rage Slash** (Hemanshu): 480 damage to one target + all allies within 3 tiles deal +30% damage for 6s.
+- **Iron Wall** (Shailendra): all defenses within 6 tiles must target him for 7s; he takes 50% less damage.
+- **Arrow Rain** (Aarya): 200 damage to up to 5 buildings within 6 tiles.
+- **Gold Heist** (Subhash): dashes to the nearest gold building, untargetable for 4s; that building drops +20% loot.
+- **Meteor** (Nirmal): 1s warning circle, then 360 splash damage in a 2-tile radius.
+- **Healing Bloom** (Kanishka): heals all allies within 4 tiles for 512 HP total over 4s (green glow).
+- Balance sim with cooldowns (heroes casting whenever ready): 6 heroes + full army and Hemanshu +
+  Kanishka give the same stars / heroes alive as the old once-per-battle abilities; a maxed Shailendra +
+  Kanishka pair dies at TH6–8 (Healing Bloom every 40 s doesn't make heroes unkillable).
+- Heroes were made stronger in migration 11 (HP ≈ 2–3× a Giant's, abilities ~60% stronger); balance sim: one
+  damage hero + half an army still 3★s TH1–2 and wins TH3. Kanishka never attacks buildings, so she can't win alone.
 - Stats and ability power grow **+8% per hero level** (integer math: `base × (100 + 8 × (lvl−1)) / 100`).
 
 **Ownership & unlocking**
@@ -172,8 +195,8 @@ enforced server-side.
   character their email is linked to (`economy_config.start.hero`).
 - The other 5 (Shailendra, Aarya, Subhash, Nirmal, Kanishka) are unlocked with gold in any order,
   **including your own linked character** (no free self-unlock). Price depends on how many you own:
-  2nd = 300 gold + TH2 · 3rd = 700 + TH2 · 4th = 1,200 + TH3 · 5th = 2,000 + TH3 · 6th = 3,000 + TH4
-  (`character_unlock_tiers`).
+  2nd = 300 gold · 3rd = 700 · 4th = 1,200 · 5th = 2,000 · 6th = 3,000 — **gold only, no Town Hall
+  requirement** (`character_unlock_tiers`). Unlocking happens only on the Heroes screen.
 - The friend whose character you unlock earns **20%** of the price, posted to the group feed:
   "Subhash unlocked Kanishka! Kanishka earned 300 gold 💚". Unlocking your own character pays
   nobody a royalty.
@@ -187,7 +210,7 @@ enforced server-side.
 ### Hero progression (after unlocking)
 
 Every progression number is in **one table, `hero_progression_config`** (key → JSON: `levels`,
-`passives`, `stars`, `star_abilities`, `shard_sources`, `gear`, `chests`, `skins`, `bond`, `shop`),
+`passives`, `stars`, `star_abilities`, `shard_sources`, `gear`, `chests`, `skins`, `bond`),
 editable by the admin in Dev tools. All rules run server-side. Final hero stats are computed by one
 shared integer function (`src/lib/game/progression.ts` → moved into `/shared` with the battle engine):
 `stat = levelStat × (100 + passive% + gear% + bond%) / 100`.
@@ -196,19 +219,19 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
    +15% HP · Aarya +1 tile range · Subhash +20% speed · Nirmal +15% splash radius · Kanishka +10% healing.
 2. **Stars 1★–5★ via shards.** Shards are per hero and are **spent** to star up:
    2★ = 10, 3★ = 25, 4★ = 50, 5★ = 100 shards. Sources: winning a raid with that hero (2–5 shards
-   each, Phase 3), a **free daily chest** (5–10 shards for one random hero you own, once per IST day),
-   the shop (gold, daily limit, Phase 5). **3★ and 5★ upgrade the ability** (5★ keeps the 3★ upgrade);
+   each, Phase 3) and a **free daily chest** (5–10 shards for one random hero you own, once per IST
+   day). **3★ and 5★ upgrade the ability** (5★ keeps the 3★ upgrade);
    reaching them posts to the feed:
-   - Hemanshu: 3★ Rage Slash hits 2 targets · 5★ buff lasts 8s
-   - Shailendra: 3★ Iron Wall lasts 9s · 5★ reflects 20% damage
+   - Hemanshu: 3★ Rage Slash hits 2 targets · 5★ buff lasts 9s
+   - Shailendra: 3★ Iron Wall lasts 10s · 5★ reflects 20% damage
    - Aarya: 3★ Arrow Rain hits 7 buildings · 5★ also slows defenses (−30% fire rate, 4s)
    - Subhash: 3★ Gold Heist +35% loot · 5★ steals from 2 buildings
-   - Nirmal: 3★ Meteor hits twice · 5★ leaves burning ground (40/s, 4s)
-   - Kanishka: 3★ Healing Bloom adds a shield (200 HP, 5s) · 5★ revives one fallen troop
+   - Nirmal: 3★ Meteor hits twice · 5★ leaves burning ground (32/s, 6s)
+   - Kanishka: 3★ Healing Bloom adds a shield (128 HP, 8s) · 5★ revives one fallen troop
 3. **Gear:** each hero has a **weapon** slot (+% damage; +% healing for Kanishka) and an **armour**
    slot (+% HP). Rarity Common / Rare / Epic / Legendary (bonus 3/6/10/15% at Lv1, +1/2/3/4% per
    level). Gear levels 1–5, upgraded instantly with gold. Gear comes from **gear chests**: 1 per
-   3-star raid (Phase 3) and the shop (Phase 5). Gear is the player's, movable between their heroes.
+   3-star raid (Phase 3). Gear is the player's, movable between their heroes.
 4. **Skins (cosmetic only):** seasonal (**Diwali**, **Holi**; MM-DD windows in config, moved each
    year), **Birthday** (that friend's hero on their birthday — admin sets birthdays — shown
    automatically on every copy), **Golden** (the weekly champion's heroes for the week; shown
@@ -220,14 +243,17 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
    that friend **5% of the loot** (Phase 3). No bond with your own character.
 
 **In battle (Phase 3)**
-- Army = camp troops + **up to 2 unlocked heroes**. A row of hero portraits with HP bars; tapping
-  a portrait fires its ability (once). Tween-based animations and ability effects.
+- Army = camp troops + **any of your unlocked heroes — no hero limit, up to all 6**
+  (`economy_config.attacks.max_heroes`). A row of hero portraits with HP bars (smaller buttons when
+  many troop types + heroes must fit on a phone); tapping a portrait fires its ability. While it recharges the portrait shows a circular cooldown sweep
+  with the seconds left; when ready it glows/pulses with "TAP!", plus a short "ready" chime and a shine
+  (over the portrait and the hero). Tween-based animations and ability effects.
 - Your own character guards your village when you are attacked (if you have unlocked it; otherwise
-  Hemanshu does); its ability auto-triggers when it
-  drops below 50% HP.
+  Hemanshu does); a defending hero **auto-casts its ability whenever it is ready and enemies are in range**
+  (engine: `HeroSetup.autoAbility`; Healing Bloom only when an ally is hurt). Defending heroes arrive in 3C.
 
 **Screens**
-- **Characters collection:** 6 cards; locked ones are dark silhouettes with price, TH requirement
+- **Characters collection:** 6 cards; locked ones are dark silhouettes with the gold price
   and an Unlock button; a big celebration on unlock (plays the battle cry once voices exist).
 - **Character detail:** big art (with skin), level + upgrade button with before → after stats,
   stars + shard bar + Star up, ability with 3★/5★ upgrades, Lv5 passive, gear slots (pick / swap /
@@ -248,29 +274,75 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
   deep, chipmunk, robot, echo, megaphone, giant. Player chooses one per voice line.
 - Lines play in battle (deploy = battle cry, ability = ability shout, win/lose) and on the replay,
   for every hero in the army.
+- **Character voice files (live now, before the Voice Studio):**
+  - Files: `public/assets/voices/<character>_<category>.mp3`. Categories: `tap`, `drop`, `ability`,
+    `win`, `defeat`, `battle_1`, `battle_2` (any number of `battle_N`). Listed by `/api/voices`
+    (built at build time).
+  - Clips in other formats (.opus .ogg .m4a .wav .webm .aac): `npm run voices` (ffmpeg) trims silence,
+    normalises volume, caps at 4 s and writes a mono MP3 with the same name; originals move to
+    `voices-src/` (git-ignored).
+  - When: **tap** = tapping a character anywhere (village, Heroes screen, world map, hero unlock
+    celebration) · **drop** = hero deployed · **battle_N** = a random one every 15 s while the hero is
+    alive (first 15 s after the drop; a single battle_1 just repeats) · **ability** = every ability use · **defeat** = the hero falls ·
+    **win / defeat** = battle end screen (win if ≥ 1★, else defeat): **every hero used speaks, one by
+    one, in the order they were dropped**, ~0.5 s apart, after any line still playing; the speaking
+    hero's portrait on the end screen is highlighted; "Return home" stops the voices. Files are detected automatically (no hardcoded list): new clips need a rebuild /
+    redeploy in production, and show up on reload in dev.
+  - One voice at a time: a new line is skipped while a voice plays, except ability / win / defeat,
+    which cut off battle chatter. A missing category falls back to any clip of that character; no clips = silent.
+  - Web Audio playback; the battle's heroes are preloaded, others load on first use; the audio is
+    unlocked on the first tap (iPhone Safari) and plays even with the iPhone silent switch on.
+  - A 🔊 bubble shows over the speaking character.
+  - Settings → Voices (everyone): on/off + volume, saved per player on the device (localStorage).
 - **Taunt:** after a successful raid, attacker can attach their taunt line; the defender hears it
   when they open the replay.
 - Global mute toggle + per-character mute.
 
 ## 9. Battles (async, like the genre)
 
-- Attack flow: pick target on world map → scout their base → choose army (troops from camp + your
-  up to 2 unlocked heroes) → **deploy by tapping the edge of their map** → units auto-target
+- Attack flow: pick target on world map → scout their base → choose army (troops from camp + any of
+  your unlocked heroes, all of them by default) → **deploy by tapping the edge of their map** → units auto-target
   (nearest building; Giants target defenses; Bombers target walls) → defenses shoot back → 3-minute
   timer → result.
 - Result: % destroyed, **0–3 stars** (50% = 1 star, Town Hall destroyed = 1 star, 100% = 3 stars),
   gold loot, trophies won/lost. Loot (`economy_config.raid_loot`): 10% / 20% / 30% of the
   defender's unprotected gold for 1★ / 2★ / 3★, capped by the attacker's Town Hall (300 at TH1 …
   1,000 at TH8), plus a win bonus from the game of 100 / 250 / 400 gold.
+  Loot is limited by the attacker's free storage. Trophies (`economy_config.trophies`): +10 / +20 / +30
+  for 1★ / 2★ / 3★, −10 for 0★; the defender gets the mirror change (never below 0).
+- Engine (`/shared/battle`): 10 ticks/s, 3 min = 1,800 ticks, positions in 1/100 tiles, integer maths,
+  seeded RNG, A* round walls (units break a wall when it is the cheapest way). Deploy zone = the band
+  outside the outer wall's box, not next to any building. Ranges count from a building's edge.
+  Balance (Phase 3B sim): building HP and defense damage were scaled up in 3B; a full army + hero
+  takes ~3★ at TH1–3 and ~2★ at TH4–5; troops cost Brawler 8 / Archer 12 / Bomber 25 / Giant 50.
+  No-hero-limit sim (all 6 heroes + full army, same-TH base, 4 sides): 3★ from most sides up to TH7,
+  only one side holds at TH6–8. Defense buffs (up to +60% HP / damage) barely change that, so
+  defenses were left as they are; a hero-housing rule (each hero takes 8 camp space) is the
+  candidate if it needs toning down.
+- Battle look: troops ~1.2× and heroes ~1.25× bigger than in 3B (heroes about twice a troop's height, glow
+  ring); squash/stretch walks, attack lunges, white hit flash + knockback, deploy and footstep dust;
+  buildings shake and throw debris, burn and smoke at low HP, collapse into rubble with a dust cloud;
+  bigger ability effects with a camera zoom pulse; slow motion on the last building; confetti on 3★.
 - Hero rewards on a won raid: 2–5 shards for each hero used; 1 gear chest for a 3-star raid; +1 bond
   raid for each friend's hero used, and that friend earns 5% of the loot (all numbers from
   `hero_progression_config`).
 - Verification: browser sends the seed + deployment inputs; Edge Function re-runs the shared
   simulation and awards the verified result only.
 - Defense: the defender later sees a **replay** (re-simulated from the same inputs) with voices.
-- Rules: 3 attacks per day per player; 12-hour shield after being raided with ≥ 1 star (attacking
-  removes your own shield); cannot attack the same player twice in 12 h except via **Revenge**
-  (once, from the defense log).
+- **Every battle is closed** (`battles.status` never stays `active`): finish (win, defeat, time-out,
+  "End battle") → `finish_battle`; leaving the attack page or closing the tab → `abandon_battle`
+  (closed as a loss: 0★, −trophies, dropped troops used up); nobody finished it within 3 min + 1 min
+  grace → closed as a loss the next time the attacker looks at an attack (a late `finish_battle` too).
+- **Why can't I attack:** `attack_status(target)` is the one check (start_battle uses it too); the
+  Attack button (scout screen + world map popup) shows the exact reason: battle in progress (another
+  tab/device, with minutes left), army empty (no troops and no hero picked), friends not yet (3B/3C),
+  and in 3C target shield / same-target cooldown.
+- The attack page must start fresh every time it is shown: Next.js `cacheComponents` keeps visited
+  pages alive in a hidden React `<Activity>` with their old state (the attack page remounts via a key).
+- Rules: **no daily attack limit** — attack as often as you like. **5-minute shield** after being
+  raided with ≥ 1 star (attacking removes your own shield); **5-minute cooldown** before attacking
+  the same player again, except via **Revenge** (once, from the defense log)
+  (`economy_config.attacks.shield_minutes` / `same_target_cooldown_minutes`; enforced from 3C).
 - Notifications (web push, max 3/day): "⚔️ Nirmal raided you — 2 stars, stole 340 gold [Revenge]".
 
 ## 10. Leaderboards & weekly champion
@@ -286,16 +358,7 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
   - name added to the **Hall of Fame** (permanent)
 - Weekly trophies reset; all-time trophies keep.
 
-## 11. Shop (gold only)
-
-- Opens from the 🛒 Shop button in the village. Sections: Heroes (unlocks, live now), Boosts
-  (placeholders until built), Decorations (later).
-- Speed-up (halve a timer), Shield 8h, extra attack for today, hero outfits/colours,
-  village decorations (flags, statues with your face), Royal Decree perks set by admin.
-- Hero shards (gold per shard, daily limit) and gear chests (gold, daily limit); prices + limits in
-  `hero_progression_config.shop`.
-
-## 12. Build phases
+## 11. Build phases
 
 **Phase 1 — Reset + foundation:** new folder project, reuse Supabase/Google login/allowlist, reset
 migration, Phaser integrated, fixed characters (admin linking, unlocks with 20% payout + feed,
@@ -308,15 +371,19 @@ timers + builder, admin dev tools, test bots with villages.
 visit friends' villages (read-only), daily login bonus, economy config in Dev tools.
 
 **Phase 3 — Battles:** shared deterministic battle engine, deploy + auto-battle in Phaser, edge
-verification, loot/stars/trophies, defense log, replays, shields, revenge, attack limits,
+verification, loot/stars/trophies, defense log, replays, shields, revenge,
 hero rewards (raid shards, gear chest per 3-star raid, bond + 5% loot to the hero's friend).
+3A = short timers + troops + instant training. 3B = the battle itself, playable against test bots
+only (scout → deploy → auto-battle → end screen; loot, trophies, used troops removed; test bots have
+max bases + full armies). 3C = Edge Function verification, raids on friends, defense log, replays,
+shields, revenge, hero rewards, defending hero.
 
 
 **Phase 4 — Voices:** Voice Studio, per-character recording (admin can upload any), effects,
 battle playback, taunts, mutes.
 
 **Phase 5 — Leaderboards & weekly champion:** leaderboards, weekly reset job, crown + Golden skin,
-Hall of Fame, shop (incl. shards + gear chests), push notifications.
+Hall of Fame, push notifications. (No shop.)
 
 **Phase 6 — Polish & launch:** sounds, animations, performance on phones, landscape handling,
 deploy to Vercel, README with setup steps and how to add the 6 friends (app allowlist + Google

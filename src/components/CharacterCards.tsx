@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import { CharacterArt } from "@/components/CharacterArt";
+import { playVoice } from "@/lib/audio/voice";
 import { Stars } from "@/components/GearUI";
 import { Button, GoldCoin } from "@/components/ui";
 import { ROLE_LABEL } from "@/lib/game/characters";
@@ -10,20 +12,19 @@ import type { CharacterEntry, CharactersState } from "@/lib/game/types";
 
 /** Pieces of the Characters screen: collection card and unlock celebration (detail: CharacterDetail.tsx). */
 
-export function unlockBlocker(next: CharactersState["next_unlock"], th: number, gold: number): string | null {
+/** Heroes cost gold only (no Town Hall requirement). */
+export function unlockBlocker(next: CharactersState["next_unlock"], gold: number): string | null {
   if (!next) return "Nothing left to unlock";
-  if (th < next.required_th) return `Needs Town Hall ${next.required_th}`;
   if (gold < next.gold) return `Need ${fmtGold(next.gold - gold)} more gold`;
   return null;
 }
 
 export function CharacterCard({
-  c, cfg, next, th, gold, serverNow, busy, onOpen, onUnlock,
+  c, cfg, next, gold, serverNow, busy, onOpen, onUnlock,
 }: {
   c: CharacterEntry;
   cfg: ProgressionConfig;
   next: CharactersState["next_unlock"];
-  th: number;
   gold: number;
   serverNow: number;
   busy: boolean;
@@ -31,7 +32,7 @@ export function CharacterCard({
   onUnlock: () => void;
 }) {
   const training = c.upgrade_ends_at ? Date.parse(c.upgrade_ends_at) - serverNow : 0;
-  const blocker = unlockBlocker(next, th, gold);
+  const blocker = unlockBlocker(next, gold);
   const skin = skinDef(cfg, c.effective_skin);
   const starCost = c.owned ? nextStarCost(cfg, c.stars ?? 1) : null;
   const canStar = starCost !== null && (c.shards ?? 0) >= starCost;
@@ -51,7 +52,7 @@ export function CharacterCard({
       {c.is_mine && <span className="font-display absolute left-2 top-2 rounded-full bg-yellow-400 px-2 py-0.5 text-xs text-yellow-950">YOU</span>}
       {c.owned && <span className="font-display absolute right-2 top-2 rounded-full bg-white px-2 py-0.5 text-sm shadow" style={{ color: c.color }}>Lv {c.level}</span>}
       {canStar && <span className="font-display absolute left-2 top-9 rounded-full bg-yellow-400 px-2 py-0.5 text-xs text-yellow-950 shadow">⭐ Star up!</span>}
-      <CharacterArt src={skinArt(c, skin)} name={c.name} width={130} locked={!c.owned} skin={skin} className="-mb-1 mt-1" />
+      <CharacterArt src={skinArt(c, skin)} name={c.name} voiceId={c.id} width={130} locked={!c.owned} skin={skin} className="-mb-1 mt-1" />
       <h3 className={`font-display text-xl ${c.owned ? "text-slate-800" : "text-white"}`}>{c.name}</h3>
       <span className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white" style={{ background: c.owned ? c.color : "#475569" }}>
         {ROLE_LABEL[c.role]}
@@ -69,7 +70,7 @@ export function CharacterCard({
         <div className="mt-2 w-full" onClick={(e) => e.stopPropagation()}>
           {next && (
             <p className="mb-1.5 flex items-center justify-center gap-1 text-sm font-bold text-yellow-300">
-              <GoldCoin className="h-4 w-4" /> {fmtGold(next.gold)} · TH {next.required_th}
+              <GoldCoin className="h-4 w-4" /> {fmtGold(next.gold)}
             </p>
           )}
           <Button variant="gold" className="w-full px-3 py-1.5 text-base" disabled={busy || Boolean(blocker)} onClick={onUnlock}>
@@ -85,6 +86,7 @@ export function CharacterCard({
 /** Big unlock celebration: light rays, confetti, the character pops in. */
 export function Celebration({ c, text, onClose }: { c: CharacterEntry; text: string; onClose: () => void }) {
   const confetti = Array.from({ length: 36 }, (_, i) => i);
+  useEffect(() => void playVoice(c.id), [c.id]); // their battle cry on unlock
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-slate-900/70" onClick={onClose}>
       <style>{`
@@ -111,7 +113,7 @@ export function Celebration({ c, text, onClose }: { c: CharacterEntry; text: str
         />
       ))}
       <div className="relative flex flex-col items-center text-center" style={{ animation: "gc-pop 0.7s ease-out both" }}>
-        <CharacterArt src={c.art_path} name={c.name} width={260} className="drop-shadow-[0_10px_30px_rgba(0,0,0,0.5)]" />
+        <CharacterArt src={c.art_path} name={c.name} voiceId={c.id} width={260} className="drop-shadow-[0_10px_30px_rgba(0,0,0,0.5)]" />
         <h2 className="font-display mt-1 text-5xl text-white drop-shadow-[0_4px_0_rgba(0,0,0,0.4)]">{c.name} unlocked!</h2>
         <p className="mt-2 max-w-md rounded-2xl bg-white/90 px-4 py-2 font-bold text-slate-700">{text}</p>
         <Button variant="gold" className="mt-4" onClick={onClose}>Awesome!</Button>

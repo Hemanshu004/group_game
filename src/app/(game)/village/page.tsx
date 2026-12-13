@@ -9,7 +9,8 @@ import { useVillageCast } from "@/components/useVillageCast";
 import { useGame } from "@/components/GameContext";
 import { BuildingPanel } from "@/components/BuildingPanel";
 import { BigButton, Toast } from "@/components/ui";
-import { Shop, shopHasDeal } from "@/components/Shop";
+import { unlockBlocker } from "@/components/CharacterCards";
+import { FeedToasts } from "@/components/FeedToasts";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { BUILDING_INFO } from "@/lib/game/buildings";
 import { errMsg, fmtGold } from "@/lib/game/format";
@@ -21,7 +22,6 @@ export default function VillagePage() {
   const { me, setMe, troops, setStatusFromVillage } = useGame();
   const router = useRouter();
   const [heroState, setHeroState] = useState<CharactersState | null>(null);
-  const [shopOpen, setShopOpen] = useState(false);
   const [bridge] = useState(() => new Bridge<VillageEvents>());
   const [village, setVillage] = useState<Village | null>(null);
   const [offset, setOffset] = useState(0);
@@ -57,7 +57,7 @@ export default function VillagePage() {
     [say, setMe, setStatusFromVillage],
   );
 
-  // heroes state: badges on the Heroes / Shop buttons, and the Shop's hero list
+  // heroes state: the red badge on the Heroes button
   const loadHeroes = useCallback(async () => {
     const { data } = await supabaseBrowser().rpc("get_characters");
     if (data) setHeroState(data as CharactersState);
@@ -132,9 +132,21 @@ export default function VillagePage() {
     [accept, say],
   );
 
+  const clearObstacle = useCallback(
+    async (id: number) => {
+      const { data, error } = await supabaseBrowser().rpc("clear_obstacle", { p_obstacle: id });
+      if (error) return say(errMsg(error));
+      const r = data as { reward: number; gold: number; cleared: Record<string, string> };
+      if (village) accept({ ...village, player: { ...village.player, gold: r.gold }, cleared_obstacles: r.cleared });
+      if (r.reward <= 0) say("Cleared! Your gold storage is full, so no gold this time.");
+    },
+    [accept, say, village],
+  );
+
   useEffect(() => {
     const offs = [
       bridge.on("tap", (id) => setSelected(id)),
+      bridge.on("clear", (id) => clearObstacle(id)),
       bridge.on("collect", (id) => collect(id)),
       bridge.on("due", () => {
         window.clearTimeout(reloadTimer.current);
@@ -142,12 +154,15 @@ export default function VillagePage() {
       }),
     ];
     return () => offs.forEach((o) => o());
-  }, [bridge, collect, load]);
+  }, [bridge, collect, load, clearObstacle]);
 
   const serverNow = now + offset;
   const b = village?.buildings.find((x) => x.id === selected) ?? null;
-  const heroBadge = Boolean(heroState && (heroState.daily_chest_ready || heroState.chests.length > 0));
-  const shopBadge = shopHasDeal(heroState, me?.gold ?? 0);
+  // red badge: a hero you can afford to unlock now, or a free chest waiting
+  const heroAffordable = Boolean(
+    heroState && heroState.characters.some((c) => !c.owned) && unlockBlocker(heroState.next_unlock, me?.gold ?? 0) === null,
+  );
+  const heroBadge = Boolean(heroState && (heroAffordable || heroState.daily_chest_ready || heroState.chests.length > 0));
 
   return (
     <>
@@ -159,6 +174,9 @@ export default function VillagePage() {
         </div>
       )}
 
+      {/* group feed: new events as toasts + 📜 Activity, above the Attack button */}
+      <FeedToasts className="bottom-[6.5rem] sm:bottom-32 short:bottom-[5.5rem]" hidden={Boolean(b)} />
+
       {/* bottom controls (hidden on small screens while a building panel is open) */}
       <div className={`pointer-events-none fixed inset-x-0 bottom-0 z-20 items-end justify-between p-3 sm:p-4 ${b ? "hidden sm:flex" : "flex"}`}>
         <BigButton
@@ -169,9 +187,8 @@ export default function VillagePage() {
           color="linear-gradient(#f97316, #dc2626)"
           edge="#991b1b"
         />
-        <div className={`flex gap-3 ${b ? "sm:mr-[25rem]" : ""}`}>
-          <BigButton onClick={() => router.push("/characters")} label="Heroes" icon="🦸" color="linear-gradient(#38bdf8, #2563eb)" edge="#1e40af" badge={heroBadge} />
-          <BigButton onClick={() => setShopOpen(true)} label="Shop" icon="🛒" color="linear-gradient(#4ade80, #16a34a)" edge="#166534" badge={shopBadge} />
+        <div className={b ? "sm:mr-[25rem]" : ""}>
+          <BigButton wide onClick={() => router.push("/characters")} label="Heroes" icon="🦸" color="linear-gradient(#38bdf8, #2563eb)" edge="#1e40af" badge={heroBadge} />
         </div>
       </div>
 
@@ -192,16 +209,6 @@ export default function VillagePage() {
             onDismiss={(troop) => troopAct("dismiss_troops", { p_troop: troop, p_count: 1 }, "Troop dismissed")}
           />
         </div>
-      )}
-
-      {shopOpen && (
-        <Shop
-          state={heroState}
-          onClose={() => setShopOpen(false)}
-          onChanged={async () => {
-            await Promise.all([loadHeroes(), load()]);
-          }}
-        />
       )}
 
       <Toast message={toast} />

@@ -28,7 +28,12 @@ export interface VillagePlan {
   chief: Spot | null;
   /** Spots in front of the Hero Hall for owned heroes. */
   hall: Spot[];
+  /** Builder huts (tile of the hut's footprint top corner, 2×2 drawn as one sprite). */
+  huts: Cell[];
 }
+
+/** Candidate builder hut spots (outside the walls, near the road), first ones used first. */
+const HUT_SPOTS: Cell[] = [[23, 20], [26, 21], [25, 24], [20, 26], [-3, 18]];
 
 const k = (x: number, y: number) => `${x},${y}`;
 
@@ -102,13 +107,23 @@ export function planVillage(layout: VillageLayout): VillagePlan {
   const hh = [...foot.values()].find((f) => f.type === "hero_hall");
   const chief = th ? (spotsAround(th, 1, 1)[0] ?? null) : null;
   const hall = hh ? spotsAround(hh, 6, 1.25) : [];
+  // obstacles (tappable) and builder huts keep their own ground
+  const obst = new Set<string>();
+  for (const o of layout.obstacles ?? []) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]]) obst.add(k(o.x + dx, o.y + dy));
+  const huts: Cell[] = [];
+  for (const [hx, hy] of HUT_SPOTS) {
+    const cells = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => [hx + dx, hy + dy] as Cell);
+    if (cells.some(([x, y]) => solid(x, y) || paths.has(k(x, y)) || !inWorld(x, y) || obst.has(k(x, y)))) continue;
+    huts.push([hx, hy]);
+    for (let x = hx - 1; x <= hx + 2; x++) for (let y = hy - 1; y <= hy + 2; y++) obst.add(k(x, y));
+  }
   const nearSpot = (x: number, y: number, r: number) => taken.some(([tx, ty]) => Math.hypot(tx - x - 0.5, ty - y - 0.5) < r);
 
   // ---- water: a pond, or a stream along one side of the island
   const water = new Set<string>();
   const shore = new Set<string>();
   const free = (x: number, y: number) =>
-    inWorld(x, y) && !inTown(x, y) && !solid(x, y) && !paths.has(k(x, y)) && !water.has(k(x, y)) && !nearSpot(x, y, 1.6);
+    inWorld(x, y) && !inTown(x, y) && !solid(x, y) && !obst.has(k(x, y)) && !paths.has(k(x, y)) && !water.has(k(x, y)) && !nearSpot(x, y, 1.6);
   {
     for (let tries = 0; tries < 60; tries++) {
       const cx = ri(-BORDER + 2, G + BORDER - 3), cy = ri(-BORDER + 2, G + BORDER - 3);
@@ -168,5 +183,5 @@ export function planVillage(layout: VillageLayout): VillagePlan {
     trees.push([x + 0.2 + rand() * 0.6, y + 0.2 + rand() * 0.6, front && rand() < 0.6 ? "bush" : "tree", ri(0, 2)]);
   }
 
-  return { key, paths, water, shore, flowers, rocks, trees, chief, hall };
+  return { key, paths, water, shore, flowers, rocks, trees, chief, hall, huts };
 }

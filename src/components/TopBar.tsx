@@ -38,6 +38,8 @@ export function TopBar() {
   const { me, myCharacter, groupName, skinOf, status } = useGame();
   const skin = skinOf(me?.id, myCharacter?.id);
   const cap = status?.capacity ?? 0;
+  // the battle screen has its own full-screen HUD
+  if (path.startsWith("/attack")) return null;
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-2 p-1.5 sm:p-3">
       {/* player card */}

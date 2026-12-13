@@ -62,11 +62,28 @@ function goldRidge(a: IsoSvg, s: number, z: number, h: number) {
   );
 }
 
-function flag(a: IsoSvg, x: number, y: number, color: string, pole = 30) {
+/** Where the last drawn building's flag cloth hangs (the scene draws a waving flag there). */
+let FLAG_AT: { x: number; y: number; w: number; h: number } | null = null;
+
+let CHIMNEY_AT: { x: number; y: number; w: number; h: number } | null = null;
+
+/** A small brick chimney (smoke is drawn by the scene, see buildingFlag). */
+function chimney(a: IsoSvg, x: number, y: number) {
+  a.raw(
+    `<rect x="${x - 5}" y="${y - 18}" width="10" height="20" rx="1.5" fill="#a8553a" stroke="rgba(40,24,10,0.35)" stroke-width="1"/>` +
+      `<rect x="${x - 6.5}" y="${y - 21}" width="13" height="5" rx="1.5" fill="#7c3a26"/>` +
+      `<line x1="${x - 5}" y1="${y - 9}" x2="${x + 5}" y2="${y - 9}" stroke="rgba(0,0,0,0.18)"/>`,
+  );
+  CHIMNEY_AT = { x, y: y - 21, w: a.W, h: a.H };
+}
+
+/** A flag pole; the cloth is a separate sprite so it can wave (see buildingFlag). */
+function flag(a: IsoSvg, x: number, y: number, _color: string, pole = 30) {
   a.raw(
     `<line x1="${x}" y1="${y}" x2="${x}" y2="${y - pole}" stroke="#57534e" stroke-width="3" stroke-linecap="round"/>` +
-      `<path d="M${x} ${y - pole} l22 7 l-22 7 z" fill="${color}" stroke="rgba(40,24,10,0.45)" stroke-width="1.5"/>`,
+      `<circle cx="${x}" cy="${y - pole - 1}" r="2.5" fill="#facc15"/>`,
   );
+  FLAG_AT = { x, y: y - pole + 7, w: a.W, h: a.H };
 }
 
 function townHall(level: number): IsoSvg {
@@ -77,7 +94,7 @@ function townHall(level: number): IsoSvg {
 
   glow(a, level);
   a.shadow();
-  a.box(0.9, 0, 18, facesOf(t === 1 ? WOOD : STONE));
+  a.box(0.9, 0, 18, facesOf(t === 1 ? WOOD : STONE), 0, 0, t === 1 ? "planks" : "stones");
   if (t >= 2) a.box(0.9, 18, 3, facesOf(shade(T.roof, -0.1))); // coloured trim
 
   // corner towers from Town Hall 4
@@ -92,7 +109,7 @@ function townHall(level: number): IsoSvg {
   const L = a.faceLen(0.66);
   // door (left wall) and windows (both walls)
   a.onFace("left", 0.66, 18,
-    `<path d="M${L / 2 - 12} 0 v26 a12 12 0 0 0 24 0 v-26 z" fill="#5b3a1e" stroke="rgba(40,24,10,0.6)" stroke-width="1.5"/>` +
+    `<path d="M${L / 2 - 12} 0 v26 a12 12 0 0 0 24 0 v-26 z" fill="#5b3a1e" stroke="rgba(40,24,10,0.35)" stroke-width="1.5"/>` +
     `<rect x="${L * 0.12}" y="28" width="11" height="14" rx="2" fill="#3f2a17"/>` +
     `<rect x="${L * 0.8}" y="28" width="11" height="14" rx="2" fill="#3f2a17"/>`);
   a.onFace("right", 0.66, 18,
@@ -111,6 +128,10 @@ function townHall(level: number): IsoSvg {
 
   a.pyramid(0.86, 70, 62, roof, shade(roof, -0.3));
   if (t === 3) goldRidge(a, 0.86, 70, 62);
+  {
+    const [cx0, cy0] = a.apex(70, 62);
+    chimney(a, cx0 + 24, cy0 + 30);
+  }
   if (level >= 2) torches(a, 0.96);
 
   const [ax, ay] = a.apex(70, 62);
@@ -128,7 +149,7 @@ function goldMine(level: number): IsoSvg {
   const a = new IsoSvg(3, 115);
   a.shadow();
   glow(a, level);
-  a.box(0.86, 0, 8, facesOf(t === 1 ? WOOD : STONE));
+  a.box(0.86, 0, 8, facesOf(t === 1 ? WOOD : STONE), 0, 0, t === 1 ? "planks" : "stones");
 
   // mine cart with gold (front-left)
   a.box(0.17, 8, 12, facesOf("#6b7280"), -44, 8);
@@ -173,7 +194,7 @@ function goldVault(level: number): IsoSvg {
   const bands = `<rect x="0" y="12" width="${L}" height="5" fill="${band}"/><rect x="0" y="34" width="${L}" height="5" fill="${band}"/>`;
   a.onFace("left", 0.66, 10,
     bands +
-    `<circle cx="${L / 2}" cy="22" r="14" fill="${band}" stroke="rgba(40,24,10,0.5)" stroke-width="1.5"/>` +
+    `<circle cx="${L / 2}" cy="22" r="14" fill="${band}" stroke="rgba(40,24,10,0.32)" stroke-width="1.5"/>` +
     `<circle cx="${L / 2}" cy="22" r="8" fill="${shade(band, -0.35)}"/>` +
     `<path d="M${L / 2 - 8} 22 h16 M${L / 2} 14 v16" stroke="${shade(band, 0.4)}" stroke-width="2"/>`);
   a.onFace("right", 0.66, 10, bands);
@@ -188,7 +209,7 @@ function goldVault(level: number): IsoSvg {
   );
   if (level >= 4) {
     for (const p of [top.left, top.right, top.top]) {
-      a.raw(`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${band}" stroke="rgba(40,24,10,0.5)"/>`);
+      a.raw(`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${band}" stroke="rgba(40,24,10,0.32)"/>`);
     }
   }
   return a;
@@ -201,7 +222,7 @@ function cannon(level: number): IsoSvg {
   const a = new IsoSvg(3, 80);
   glow(a, level);
   a.shadow();
-  a.box(0.62, 0, 16, facesOf(t === 1 ? WOOD : STONE));
+  a.box(0.62, 0, 16, facesOf(t === 1 ? WOOD : STONE), 0, 0, t === 1 ? "planks" : "stones");
   if (t >= 2) a.box(0.62, 16, 2, facesOf(T.roof));
   a.plate(0.46, 16, shade(STONE, -0.2));
   a.box(0.26, 16, 12, facesOf("#92400e"));
@@ -215,7 +236,7 @@ function cannon(level: number): IsoSvg {
   const back = 14, front = 40, w = 9;
   const P = (f: number, s: number) => `${(px + dx * f + nx * s).toFixed(1)},${(py + dy * f + ny * s).toFixed(1)}`;
   a.raw(
-    `<circle cx="${px + nx * 13}" cy="${py + ny * 13 + 10}" r="8" fill="#78350f" stroke="rgba(40,24,10,0.5)"/>` +
+    `<circle cx="${px + nx * 13}" cy="${py + ny * 13 + 10}" r="8" fill="#78350f" stroke="rgba(40,24,10,0.32)"/>` +
       `<polygon points="${P(-back, w)} ${P(front, w - 2)} ${P(front, -(w - 2))} ${P(-back, -w)}" fill="${barrel}" stroke="rgba(0,0,0,0.5)" stroke-width="1.5"/>` +
       `<circle cx="${px - dx * back}" cy="${py - dy * back}" r="${w}" fill="${shade(barrel, 0.15)}" stroke="rgba(0,0,0,0.5)"/>` +
       (ring
@@ -223,7 +244,7 @@ function cannon(level: number): IsoSvg {
           `<polygon points="${P(6, w + 0.5)} ${P(11, w + 0.5)} ${P(11, -w - 0.5)} ${P(6, -w - 0.5)}" fill="${ring}"/>`
         : "") +
       `<ellipse cx="${px + dx * front}" cy="${py + dy * front}" rx="6" ry="${w - 1}" transform="rotate(-27 ${px + dx * front} ${py + dy * front})" fill="#111827"/>` +
-      `<circle cx="${px - nx * 13}" cy="${py - ny * 13 + 10}" r="8" fill="#92400e" stroke="rgba(40,24,10,0.5)"/>`,
+      `<circle cx="${px - nx * 13}" cy="${py - ny * 13 + 10}" r="8" fill="#92400e" stroke="rgba(40,24,10,0.32)"/>`,
   );
   return a;
 }
@@ -234,18 +255,18 @@ function heroHall(level: number): IsoSvg {
   const a = new IsoSvg(3, 125);
   glow(a, level);
   a.shadow();
-  a.box(0.86, 0, 10, facesOf(t === 1 ? WOOD : STONE));
+  a.box(0.86, 0, 10, facesOf(t === 1 ? WOOD : STONE), 0, 0, t === 1 ? "planks" : "stones");
   // columns at the four corners
   const d = a.diamond(0.62, 10);
   for (const [x, y] of [d.left, d.top, d.right]) {
-    a.raw(`<rect x="${x - 5}" y="${y - 40}" width="10" height="40" fill="#e7e5e4" stroke="rgba(40,24,10,0.45)" stroke-width="1.5"/>`);
+    a.raw(`<rect x="${x - 5}" y="${y - 40}" width="10" height="40" fill="#e7e5e4" stroke="rgba(40,24,10,0.3)" stroke-width="1.5"/>`);
   }
   a.box(0.6, 10, 40, facesOf(byTier(level, [WOOD_LIGHT, "#d6c7a1", "#f5f5f4"])));
   const L = a.faceLen(0.6);
   a.onFace("left", 0.6, 10,
     `<path d="M${L / 2 - 12} 0 v24 a12 12 0 0 0 24 0 v-24 z" fill="#3f2a17"/>` +
-    `<rect x="${L * 0.12}" y="8" width="9" height="30" fill="${banner}" stroke="rgba(40,24,10,0.5)"/>` +
-    `<rect x="${L * 0.82}" y="8" width="9" height="30" fill="${banner}" stroke="rgba(40,24,10,0.5)"/>`);
+    `<rect x="${L * 0.12}" y="8" width="9" height="30" fill="${banner}" stroke="rgba(40,24,10,0.32)"/>` +
+    `<rect x="${L * 0.82}" y="8" width="9" height="30" fill="${banner}" stroke="rgba(40,24,10,0.32)"/>`);
   a.onFace("right", 0.6, 10,
     `<circle cx="${L / 2}" cy="24" r="10" fill="${GOLD}" stroke="${GOLD_DARK}" stroke-width="2"/>` +
     `<path d="M${L / 2 - 5} 24 l5 -6 l5 6 l-5 6 z" fill="${banner}"/>`);
@@ -268,7 +289,7 @@ function barracks(level: number): IsoSvg {
   const a = new IsoSvg(3, 110);
   glow(a, level);
   a.shadow();
-  a.box(0.88, 0, 10, facesOf(t === 1 ? WOOD : STONE));
+  a.box(0.88, 0, 10, facesOf(t === 1 ? WOOD : STONE), 0, 0, t === 1 ? "planks" : "stones");
   a.box(0.62, 10, 34, facesOf(byTier(level, [WOOD_LIGHT, "#a8a29e", "#d6d3d1"])));
   const L = a.faceLen(0.62);
   const logs = [6, 13, 20, 27].map((y) => `<line x1="0" y1="${y}" x2="${L}" y2="${y}" stroke="rgba(60,30,10,0.35)" stroke-width="1.4"/>`).join("");
@@ -314,13 +335,11 @@ function armyCamp(level: number): IsoSvg {
     a.pyramid(0.24, 0, 34, tent, shade(tent, -0.3), dx, dy);
   }
   // campfire
-  a.raw(`<ellipse cx="${a.cx}" cy="${a.cy + 14}" rx="12" ry="6" fill="#57534e"/>` +
-    `<path d="M${a.cx - 7} ${a.cy + 14} q7 -22 14 0 z" fill="#f97316"/>` +
-    `<path d="M${a.cx - 3} ${a.cy + 14} q3 -12 6 0 z" fill="${GOLD}"/>`);
-  if (level >= 2) {
-    a.raw(`<rect x="${a.cx - 1.5}" y="${a.cy - 52}" width="3" height="34" fill="#57534e"/>` +
-      `<path d="M${a.cx + 1.5} ${a.cy - 52} l20 6 l-20 6 z" fill="${T.flag}"/>`);
-  }
+  // campfire ring + logs (the flames are animated by the scene)
+  a.raw(`<ellipse cx="${a.cx}" cy="${a.cy + 14}" rx="13" ry="6.5" fill="#78716c" stroke="#57534e" stroke-width="2"/>` +
+    `<ellipse cx="${a.cx}" cy="${a.cy + 14}" rx="8" ry="3.8" fill="#3f2a17"/>` +
+    `<path d="M${a.cx - 8} ${a.cy + 16} l16 -4 M${a.cx - 8} ${a.cy + 12} l16 4" stroke="#7c4a1e" stroke-width="3" stroke-linecap="round"/>`);
+  if (level >= 2) flag(a, a.cx, a.cy - 18, T.flag, 34);
   return a;
 }
 
@@ -329,7 +348,7 @@ function voiceStudio(level: number): IsoSvg {
   const a = new IsoSvg(3, 120);
   glow(a, level);
   a.shadow();
-  a.box(0.84, 0, 8, facesOf(tier(level) === 1 ? WOOD : "#94a3b8"));
+  a.box(0.84, 0, 8, facesOf(tier(level) === 1 ? WOOD : "#94a3b8"), 0, 0, tier(level) === 1 ? "planks" : "stones");
   a.box(0.6, 8, 40, facesOf(byTier(level, ["#e7c88f", "#f1f5f9", "#ffffff"])));
   const L = a.faceLen(0.6);
   a.onFace("left", 0.6, 8,
@@ -393,7 +412,7 @@ function bombTower(level: number): IsoSvg {
   const a = new IsoSvg(3, 115);
   glow(a, level);
   a.shadow(0.8);
-  a.box(0.62, 0, 12, facesOf(tier(level) === 1 ? WOOD : "#78716c"));
+  a.box(0.62, 0, 12, facesOf(tier(level) === 1 ? WOOD : "#78716c"), 0, 0, tier(level) === 1 ? "planks" : "stones");
   a.box(0.48, 12, 40, facesOf(byTier(level, [WOOD_LIGHT, "#a8a29e", "#d6d3d1"])));
   const L = a.faceLen(0.48);
   const bricks = [10, 20, 30].map((y) => `<line x1="0" y1="${y}" x2="${L}" y2="${y}" stroke="rgba(40,24,10,0.25)" stroke-width="1.2"/>`).join("");
@@ -433,7 +452,7 @@ export function wallSegmentSvg(level: number, theme: VillageTheme = DEFAULT_THEM
     a.box(1, 0, 16, facesOf("#a16207"));
     const top = a.diamond(1, 16);
     for (const [x, y] of [top.left, top.top, top.right, top.bottom]) {
-      a.raw(`<path d="M${x - 5} ${y} l5 -9 l5 9 z" fill="#92400e" stroke="rgba(40,24,10,0.45)" stroke-width="1"/>`);
+      a.raw(`<path d="M${x - 5} ${y} l5 -9 l5 9 z" fill="#92400e" stroke="rgba(40,24,10,0.3)" stroke-width="1"/>`);
     }
     return a.toString();
   }
@@ -470,8 +489,35 @@ function plot(n: number): IsoSvg {
   return a;
 }
 
+/**
+ * Where a building's flag cloth goes, as a fraction of its image (x from the
+ * left, y from the top), or null if it has no flag pole.
+ */
+export function buildingFlag(type: BuildingType, level: number, size: number): { fx: number; fy: number } | null {
+  return buildingAnchors(type, level, size).flag;
+}
+
+type Anchor = { fx: number; fy: number } | null;
+const anchorCache = new Map<string, { flag: Anchor; chimney: Anchor }>();
+
+/** Where the flag cloth and the chimney smoke start, as fractions of the art (x from left, y from top). */
+export function buildingAnchors(type: BuildingType, level: number, size: number): { flag: Anchor; chimney: Anchor } {
+  const key = `${type}-${level}-${size}`;
+  let hit = anchorCache.get(key);
+  if (!hit) {
+    buildingSvg(type, level, size);
+    const f = FLAG_AT as { x: number; y: number; w: number; h: number } | null;
+    const c = CHIMNEY_AT as { x: number; y: number; w: number; h: number } | null;
+    hit = { flag: f ? { fx: f.x / f.w, fy: f.y / f.h } : null, chimney: c ? { fx: c.x / c.w, fy: c.y / c.h } : null };
+    anchorCache.set(key, hit);
+  }
+  return hit;
+}
+
 export function buildingSvg(type: BuildingType, level: number, size: number, theme: VillageTheme = DEFAULT_THEME): IsoSvg {
   T = theme;
+  FLAG_AT = null;
+  CHIMNEY_AT = null;
   if (level < 1) return plot(size);
   switch (type) {
     case "town_hall": return townHall(level);

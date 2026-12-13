@@ -64,7 +64,7 @@ export function DetailModal({
     else if (state.busy_builders >= state.builders) blocker = "All builders are busy";
     else if (state.gold < c.next_level.cost) blocker = `Need ${fmtGold(c.next_level.cost - state.gold)} more gold`;
   }
-  const unlockBlock = unlockBlocker(state.next_unlock, state.town_hall_level, state.gold);
+  const unlockBlock = unlockBlocker(state.next_unlock, state.gold);
 
   const bonusBits = [
     stats.passiveActive && stats.passive ? `passive ${stats.passive.label}` : null,
@@ -111,7 +111,7 @@ export function DetailModal({
             {/* left: art, gear, skins */}
             <div className="flex shrink-0 flex-col gap-3 sm:w-60">
               <div className="flex justify-center rounded-3xl p-2" style={{ background: `radial-gradient(circle, ${skin?.glow ?? c.color}40, transparent 70%)` }}>
-                <CharacterArt src={skinArt(c, skin)} name={c.name} width={200} locked={!c.owned} skin={skin} />
+                <CharacterArt src={skinArt(c, skin)} name={c.name} voiceId={c.id} width={200} locked={!c.owned} skin={skin} />
               </div>
 
               {c.owned && (
@@ -181,7 +181,7 @@ export function DetailModal({
                         <div className="h-full rounded-full bg-yellow-400" style={{ width: `${Math.min(100, (shards / starCost) * 100)}%` }} />
                       </div>
                       <p className="mt-1 text-xs font-bold text-yellow-800">
-                        {shards}/{starCost} shards · from the free daily chest, raid wins and the shop
+                        {shards}/{starCost} shards · from the free daily chest and raid wins
                       </p>
                     </>
                   )}
@@ -209,7 +209,7 @@ export function DetailModal({
                   </p>
                 )}
                 <p className="mt-1 text-xs text-slate-400">
-                  Tap the hero&apos;s portrait in battle, once per battle. Stats and ability grow +{c.growth_pct}% per level.
+                  Tap the hero&apos;s portrait in battle; it recharges every {c.ability_cooldown_seconds ?? 40}s (first use {c.ability_first_seconds ?? 5}s after the drop). Stats and ability grow +{c.growth_pct}% per level.
                 </p>
               </div>
 

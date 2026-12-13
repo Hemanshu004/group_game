@@ -51,7 +51,6 @@ export interface ProgressionConfig {
   chests: { raid: { per_three_star_raid: number; rarity_weights: Record<Rarity, number> } };
   skins: Record<string, SkinDef>;
   bond: { max_level: number; raids_for_level: Record<string, number>; stat_pct_per_level: number; friend_loot_pct: number };
-  shop: { shards: { price_per_shard: number; daily_limit: number }; gear_chest: { price: number; daily_limit: number } };
 }
 
 export const GEAR_SLOTS: GearSlot[] = ["weapon", "armour"];

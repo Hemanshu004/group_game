@@ -70,6 +70,12 @@ export interface Village {
   army?: Army;
   /** True for a read-only visit. */
   visit?: boolean;
+  /** Hero upgrades running now (each keeps a builder busy at the Hero Hall). */
+  hero_upgrades?: number;
+  /** Cleared obstacles: id → when it grows back (ISO time). */
+  cleared_obstacles?: Record<string, string>;
+  /** Gold for clearing each kind of obstacle. */
+  obstacle_rewards?: Partial<Record<ObstacleKind, number>>;
 }
 
 export interface WallRing {
@@ -85,6 +91,16 @@ export interface VillageLayout {
   paths: [number, number][][];
   slots: { slot: number; type: BuildingType; unlock_th: number; x: number; y: number; size: number }[];
   walls: WallRing[];
+  /** Tappable rocks, bushes, trees… round the village (same for everyone). */
+  obstacles?: VillageObstacle[];
+}
+
+export type ObstacleKind = "rock" | "tree" | "bush" | "mushroom" | "dead_tree" | "flowers";
+export interface VillageObstacle {
+  id: number;
+  kind: ObstacleKind;
+  x: number;
+  y: number;
 }
 
 /** Top-bar numbers for the signed-in player (my_status RPC). */
@@ -140,6 +156,9 @@ export interface CharacterDef {
   ability_name: string;
   ability_desc: string;
   ability: Record<string, number>;
+  /** Ability cooldown (default 40 s) and first use after the drop (default 5 s). */
+  ability_cooldown_seconds: number;
+  ability_first_seconds: number;
   growth_pct: number;
   art_path: string;
 }
@@ -153,7 +172,6 @@ export interface HeroLevelDef {
 export interface UnlockTier {
   nth: number;
   gold: number;
-  required_th: number;
   royalty_pct: number;
 }
 

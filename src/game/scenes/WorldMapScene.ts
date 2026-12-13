@@ -1,4 +1,5 @@
 import * as Phaser from "phaser";
+import { playVoice } from "@/lib/audio/voice";
 import type { VillageTheme } from "@/lib/game/themes";
 import { Art, type ArtRef } from "../art/manifest";
 import { artScale, ensureArt } from "../textures";
@@ -20,6 +21,8 @@ export interface MapPlayer {
   /** The player's character (null for a test bot with no free character). */
   characterArt: string | null;
   characterColor: string | null;
+  /** Character id (for its voice). */
+  characterId: string | null;
   /** Skin (null = default look). */
   look: HeroLook | null;
   /** Village colours (the owner's role). */
@@ -210,7 +213,11 @@ export default class WorldMapScene extends Phaser.Scene {
       const badge = dressHero(this, hero, p.look);
       if (badge) this.track(badge.setDepth(60000));
       hero.setInteractive({ pixelPerfect: true, alphaTolerance: 10, useHandCursor: true });
-      hero.on("pointerup", () => !this.controls.moved && this.bridge.emit("tap", p.id));
+      hero.on("pointerup", () => {
+        if (this.controls.moved) return;
+        void playVoice(p.characterId);
+        this.bridge.emit("tap", p.id);
+      });
       this.tweens.add({ targets: badge ? [hero, badge] : hero, y: "-=4", duration: 1000 + p.spot * 90, yoyo: true, repeat: -1, ease: "Sine.InOut" });
       tagY = by - 118;
     } else {
