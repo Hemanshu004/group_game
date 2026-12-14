@@ -7,8 +7,20 @@ import { NextResponse, type NextRequest } from "next/server";
  *  2. not logged in            -> /login
  *  3. logged in, no player row -> /login?error=not_allowed
  *  4. not linked to a character -> /unlinked ("Ask Hemanshu to link your account")
+ *
+ * Speed (players are in India, the database in Tokyo): the login is checked with getClaims,
+ * which verifies the signed token right here (ES256 keys, cached) instead of asking Supabase
+ * every time, and "this player is linked" is remembered for 10 minutes in a cookie. So most
+ * page loads make NO database call (before: two calls one after the other on every page).
+ * This is only a gate for screens: the data itself is protected by RLS in the database.
+ * A `Server-Timing` header shows how long the check took (browser dev tools → Network).
  */
+const LINK_COOKIE = "gc_link";
+const LINK_SECONDS = 600;
+
 export async function proxy(request: NextRequest) {
+  const t0 = performance.now();
+  const timing: string[] = [];
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -41,37 +53,52 @@ export async function proxy(request: NextRequest) {
 
   if (isAuthRoute) return response;
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const ta = performance.now();
+  const { data: auth } = await supabase.auth.getClaims();
+  const uid = auth?.claims?.sub ?? null;
+  timing.push(`auth;dur=${(performance.now() - ta).toFixed(1)}`);
 
-  if (!user) return isLogin ? response : redirect("/login");
+  if (!uid) return done(isLogin ? response : redirect("/login"));
 
+  // linked recently (cookie holds my user id): skip the database
+  if (request.cookies.get(LINK_COOKIE)?.value === uid) {
+    if (path.startsWith("/unlinked") || isLogin || path === "/") return done(redirect("/map"));
+    return done(response);
+  }
+
+  const td = performance.now();
   const { data: player } = await supabase
     .from("players")
     .select("character_id")
-    .eq("id", user.id)
+    .eq("id", uid)
     .maybeSingle();
+  timing.push(`db;dur=${(performance.now() - td).toFixed(1)}`);
 
   if (!player) {
     // Signed in with Google but not (or no longer) on the allowlist.
-    return isLogin ? response : redirect("/login?error=not_allowed");
+    return done(isLogin ? response : redirect("/login?error=not_allowed"));
   }
 
   const isUnlinkedPage = path.startsWith("/unlinked");
 
   if (!player.character_id) {
     // Not linked to a character yet. The admin can still reach Settings to link people.
-    if (isUnlinkedPage) return response;
+    if (isUnlinkedPage) return done(response);
     if (path.startsWith("/settings")) {
       const { data: admin } = await supabase.rpc("is_admin");
-      if (admin) return response;
+      if (admin) return done(response);
     }
-    return redirect("/unlinked");
+    return done(redirect("/unlinked"));
   }
-  if (isUnlinkedPage || isLogin || path === "/") return redirect("/map");
+  const res = isUnlinkedPage || isLogin || path === "/" ? redirect("/map") : response;
+  res.cookies.set(LINK_COOKIE, uid, { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: LINK_SECONDS });
+  return done(res);
 
-  return response;
+  function done(r: NextResponse) {
+    timing.push(`proxy;dur=${(performance.now() - t0).toFixed(1)}`);
+    r.headers.set("Server-Timing", timing.join(", "));
+    return r;
+  }
 }
 
 export const config = {

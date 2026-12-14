@@ -453,6 +453,12 @@ test users + Supabase redirect URL for the Vercel domain).
 - **New versions:** `NEXT_PUBLIC_BUILD_ID` (Vercel deployment / commit) + `/api/version`; on coming
   back the app reloads itself if a new version is live (never mid-battle / replay: after leaving it),
   and a failed code download reloads once (`src/lib/appVersion.ts`, also from the error page).
+- **Region:** Supabase is in Tokyo (ap-northeast-1), players in India. Vercel functions run in Tokyo
+  (`vercel.json` `"regions": ["hnd1"]`, allowed on Hobby: one region). The page proxy (`src/proxy.ts`)
+  verifies the login token locally with `getClaims` (ES256 signing keys) and remembers "linked" for
+  10 min in an httpOnly `gc_link` cookie, so most page loads make no database call; it sends a
+  `Server-Timing` header (auth / db / proxy ms). All pages are static; all game data is fetched from
+  the browser straight to Supabase (no server rendering of data).
 - **Phaser:** one shared lazy `loadPhaser()` (prefetched when the app is idle); scenes are destroyed on
   leaving a screen and the WebGL context is released; `powerPreference: high-performance`, no MSAA.
 
