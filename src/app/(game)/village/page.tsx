@@ -25,6 +25,7 @@ export default function VillagePage() {
   const { me, setMe, troops, setStatusFromVillage, characters } = useGame();
   const router = useRouter();
   const [heroState, setHeroState] = useState<CharactersState | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [bridge] = useState(() => new Bridge<VillageEvents>());
   const [village, setVillage] = useState<Village | null>(null);
   const [offset, setOffset] = useState(0);
@@ -66,17 +67,19 @@ export default function VillagePage() {
   const loadHeroes = useCallback(async () => {
     const { data, error } = await supabaseBrowser().rpc("get_characters");
     if (!error && data) setHeroState(data as CharactersState); // a failed load keeps the heroes on screen
+    else if (error) setLoadError(errMsg(error));
   }, []);
 
   const loadVillage = useCallback(async () => {
     const { data, error } = await supabaseBrowser().rpc("get_my_village");
     if (error) {
       // keep what is on screen; only say something if there is nothing to show yet
-      if (!prev.current) say(errMsg(error));
+      if (!prev.current) setLoadError(errMsg(error));
       return;
     }
+    setLoadError(null);
     accept(data as Village);
-  }, [accept, say]);
+  }, [accept]);
 
   const load = useCallback(() => Promise.all([loadVillage(), loadHeroes()]), [loadVillage, loadHeroes]);
 
@@ -159,7 +162,12 @@ export default function VillagePage() {
 
   useEffect(() => {
     const offs = [
-      bridge.on("tap", (id) => setSelected(id)),
+      bridge.on("tap", (id) => {
+        // the Voice Tower opens its own screen (every hero's voice pack); upgrades: /village?select=voice_studio
+        const t = id ? prev.current?.buildings.find((x) => x.id === id) : null;
+        if (t?.type === "voice_studio" && t.level > 0) router.push("/voices");
+        else setSelected(id);
+      }),
       bridge.on("clear", (id) => clearObstacle(id)),
       bridge.on("collect", (id) => collect(id)),
       bridge.on("due", () => {
@@ -168,7 +176,17 @@ export default function VillagePage() {
       }),
     ];
     return () => offs.forEach((o) => o());
-  }, [bridge, collect, load, clearObstacle]);
+  }, [bridge, collect, load, clearObstacle, router]);
+
+  // /village?select=<building type or id>: open that building's panel (e.g. "Upgrade the Voice Tower")
+  useEffect(() => {
+    const want = new URLSearchParams(window.location.search).get("select");
+    if (!want || !village) return;
+    const hit = village.buildings.find((x) => x.id === want || x.type === want);
+    window.history.replaceState(null, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (hit) setSelected(hit.id);
+  }, [village]);
 
   const serverNow = now + offset;
   const b = village?.buildings.find((x) => x.id === selected) ?? null;
@@ -181,7 +199,7 @@ export default function VillagePage() {
   return (
     <>
       <PhaserGame loadScene={loadScene} bridge={bridge} background="#6fb83a" />
-      {!ready && <Loading label="Loading your village…" />}
+      {!ready && <Loading label="Loading your village…" error={loadError} onRetry={() => void load()} />}
 
       {village?.army && village.army.capacity > 0 && (
         <div className="pointer-events-none fixed left-2 top-[4.5rem] z-20 rounded-xl border-2 border-white/80 bg-slate-900/75 px-2.5 py-1 text-sm font-extrabold text-white sm:left-3 sm:top-24">

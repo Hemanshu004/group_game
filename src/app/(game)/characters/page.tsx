@@ -178,7 +178,7 @@ export default function CharactersPage() {
             </Button>
           )}
           <Link href="/voices" className="rounded-full bg-white px-3 py-1.5 text-sm font-extrabold text-slate-700 shadow-sm active:scale-95">
-            🎙️ Voice Studio
+            🎙️ Voice Tower
           </Link>
           <Pill className="bg-white">🎒 {state.gear.length} gear</Pill>
           <Pill className="bg-white">🏛️ Hero Hall Lv {state.hero_hall_level}</Pill>

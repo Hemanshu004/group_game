@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 🎙️ Voice Studio: every hero's voice lines (all 6, locked ones too) with play buttons,
+ * 🎙️ Voice Tower: every hero's voice lines (all 6, locked ones too) with play buttons,
  * "Play all" per hero, and voices on/off + volume at the top.
  * (Recording your own lines in the app comes later; for now clips are added as files.)
  */
@@ -19,7 +19,7 @@ import { skinArt } from "@/lib/game/progression";
 import { ROLE_LABEL } from "@/lib/game/characters";
 import type { CharactersState } from "@/lib/game/types";
 
-export default function VoiceStudioPage() {
+export default function VoiceTowerPage() {
   const { me, characters, skinOf } = useGame();
   const router = useRouter();
   const [owned, setOwned] = useState<Set<string> | null>(null);
@@ -40,7 +40,10 @@ export default function VoiceStudioPage() {
     <div className="h-full overflow-y-auto bg-gradient-to-b from-indigo-200 to-sky-100 px-3 pb-10 pt-28">
       <div className="mx-auto flex max-w-5xl flex-col gap-3">
         <div className="flex items-center gap-2">
-          <h1 className="font-display mr-auto text-3xl text-slate-800">🎙️ Voice Studio</h1>
+          <h1 className="font-display mr-auto text-3xl text-slate-800">🎙️ Voice Tower</h1>
+          <Button variant="ghost" className="px-3 py-1.5 text-sm" onClick={() => router.push("/village?select=voice_studio")}>
+            🔨 Upgrade tower
+          </Button>
           <Button variant="ghost" className="px-3 py-1.5 text-sm" onClick={() => router.push("/characters")}>
             🦸 Heroes
           </Button>

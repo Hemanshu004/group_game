@@ -56,7 +56,7 @@ async function loadImageRetry(scene: Phaser.Scene, key: string, url: string): Pr
 }
 
 /** Make sure every art texture exists (creates missing ones once). */
-export async function ensureArt(scene: Phaser.Scene, refs: ArtRef[]): Promise<void> {
+export async function ensureArt(scene: Phaser.Scene, refs: ArtRef[], onProgress?: (fraction: number) => void): Promise<void> {
   const tm = scene.textures;
   let map = pending.get(tm);
   if (!map) pending.set(tm, (map = new Map()));
@@ -79,8 +79,17 @@ export async function ensureArt(scene: Phaser.Scene, refs: ArtRef[]): Promise<vo
     }
     jobs.push(job);
   }
+  if (onProgress) {
+    let done = 0;
+    onProgress(jobs.length ? 0 : 1);
+    jobs.forEach((j) => void j.then(() => onProgress(++done / jobs.length)));
+  }
   await Promise.all(jobs);
 }
+
+/** Loading screen: how far the first art is (0…1), and "ready" once the scene can be seen. */
+export const artProgress = (scene: Phaser.Scene) => (f: number) => scene.game.events.emit("gc-progress", f);
+export const sceneReady = (scene: Phaser.Scene) => scene.game.events.emit("gc-ready");
 
 /** Display scale for a sprite made from an art ref. */
 export function artScale(ref: ArtRef): number {

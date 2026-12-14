@@ -4,7 +4,7 @@ import { wallTiles } from "@/lib/game/buildings";
 import { fmtDuration, fmtGold } from "@/lib/game/format";
 import { mineAvailable } from "@/lib/game/mine";
 import { Art, type ArtRef } from "../art/manifest";
-import { artScale, ensureArt } from "../textures";
+import { artProgress, artScale, ensureArt, sceneReady } from "../textures";
 import { CameraControls } from "../cameraControls";
 import { displayFont } from "../fonts";
 import type { Bridge } from "../bridge";
@@ -213,8 +213,9 @@ export default class VillageScene extends Phaser.Scene {
       ...[0, 1, 2, 3, 4].map((v) => Art.flowers(v)),
       ...[0, 1, 2, 3, 4].map((v) => Art.villager(v)),
       Art.builder(), Art.hammer(), Art.dust(), Art.sparkle(), Art.coin(), Art.flame(), Art.snow(),
-    ]);
+    ], artProgress(this));
     if (!this.alive) return;
+    sceneReady(this);
     this.makeAmbient();
     const offSpeak = onSpeaking((id) => this.showSpeech(id));
     this.events.once(Phaser.Scenes.Events.DESTROY, offSpeak);

@@ -31,15 +31,15 @@ export default function WorldMapPage() {
   const router = useRouter();
   const [bridge] = useState(() => new Bridge<MapEvents>());
   const [rows, setRows] = useState<Row[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [heroRows, setHeroRows] = useState<HeroRow[]>([]);
   const [gearRows, setGearRows] = useState<GearRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [showProfile, setShowProfile] = useState(false);
   const [attack, setAttack] = useState<{ id: string; s: AttackStatus } | null>(null);
 
+  // the villages load at once, in parallel with the app's start-up call (one round trip less)
   const load = useCallback(async () => {
-    const myId = me?.id;
-    if (!myId || !Object.keys(characters).length) return;
     const sb = supabaseBrowser();
     const [{ data, error }, { data: h, error: he }, { data: g, error: ge }] = await Promise.all([
       sb.from("players")
@@ -49,14 +49,25 @@ export default function WorldMapPage() {
       sb.from("player_gear").select("player_id, slot, rarity, level, equipped_on").not("equipped_on", "is", null),
     ]);
     // a failed reload keeps the map as it is (no empty island while the phone wakes up)
-    if (error || he || ge || !data) return;
+    if (error || he || ge || !data) {
+      const e = error ?? he ?? ge;
+      setLoadError(e ? `${e.message}` : "no data");
+      return;
+    }
+    setLoadError(null);
     setHeroRows((h ?? []) as HeroRow[]);
     setGearRows((g ?? []) as GearRow[]);
-    const list = (data ?? []) as Row[];
-    setRows(list);
+    setRows(data as Row[]);
+  }, []);
+
+  // draw them once the characters (start-up call) are known too
+  const myId = me?.id;
+  const ready = Boolean(myId && rows.length && Object.keys(characters).length);
+  useEffect(() => {
+    if (!ready) return;
     bridge.emit(
       "players",
-      list.map<MapPlayer>((r) => {
+      rows.map<MapPlayer>((r) => {
         const c = r.character_id ? characters[r.character_id] : null;
         const look = c ? heroLook(c, skinOf(r.id, c.id)) : null;
         return {
@@ -76,8 +87,7 @@ export default function WorldMapPage() {
         };
       }),
     );
-    // only my id matters here: a gold change must not reload the whole map
-  }, [me?.id, characters, bridge, skinOf, themeOf]);
+  }, [ready, rows, myId, characters, bridge, skinOf, themeOf]);
 
   // live: Town Halls, trophies, heroes of everyone
   useLive(["players", "heroes", "battles"], () => void load());
@@ -119,7 +129,7 @@ export default function WorldMapPage() {
   return (
     <>
       <PhaserGame loadScene={loadScene} bridge={bridge} background="#3b9ad9" />
-      {!rows.length && <Loading label="Loading the island…" />}
+      {!ready && <Loading label="Loading the island…" error={loadError} onRetry={() => void load()} />}
 
       {/* group feed: new events as toasts + 📜 Activity (hidden on phones while a village popup is open) */}
       <FeedToasts className="bottom-3" hidden={Boolean(r)} />

@@ -87,3 +87,9 @@ body {
 }
 .feed-toast { animation: feed-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
 .feed-toast.feed-toast-out { animation: feed-out 0.4s ease-in both; }
+
+/* start-up progress bar (BootGate) */
+@keyframes boot {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}

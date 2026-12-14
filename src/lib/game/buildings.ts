@@ -8,7 +8,7 @@ export const BUILDING_INFO: Record<BuildingType, { name: string; blurb: string }
   hero_hall:  { name: "Hero Hall",  blurb: "Trains your heroes. Its level is the highest level any hero can reach (max Town Hall + 2)." },
   barracks:   { name: "Barracks",   blurb: "Trains troops with gold. Higher levels unlock new troops." },
   army_camp:  { name: "Army Camp",  blurb: "Houses your trained troops. More levels, more room." },
-  voice_studio: { name: "Voice Studio", blurb: "Unlocks voice-line slots and voice effects for your character." },
+  voice_studio: { name: "Voice Tower", blurb: "Every hero's voice pack: tap the tower to listen. Its level unlocks voice slots and effects." },
   archer_tower: { name: "Archer Tower", blurb: "Ranged defense. Shoots attackers from far away." },
   bomb_tower: { name: "Bomb Tower", blurb: "Splash defense. Its bombs hit every attacker near the blast." },
   walls:      { name: "Walls",      blurb: "Fixed wall rings that slow attackers down. One upgrade raises every segment." },

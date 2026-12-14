@@ -14,7 +14,7 @@ export function VoiceSettingsPanel({ testId, studioLink = false, className }: { 
         <Title>Voices</Title>
         {studioLink && (
           <Link href="/voices" className="font-display rounded-xl bg-sky-500 px-3 py-1 text-sm text-white shadow-[0_3px_0_#0369a1] active:translate-y-[2px]">
-            🎙️ Voice Studio
+            🎙️ Voice Tower
           </Link>
         )}
       </div>

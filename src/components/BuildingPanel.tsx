@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import type { Building, BuildingDef, TroopDef, Village } from "@/lib/game/types";
 import { BUILDING_INFO, VOICE_STUDIO_UNLOCKS } from "@/lib/game/buildings";
 import { fmtDuration, fmtGold } from "@/lib/game/format";
@@ -112,6 +114,14 @@ export function BuildingPanel({
         </table>
       )}
 
+      {b.type === "voice_studio" && b.level > 0 && (
+        <Link
+          href="/voices"
+          className="font-display mt-3 block rounded-2xl bg-sky-500 px-4 py-2 text-center text-lg text-white shadow-[0_4px_0_#0369a1] active:translate-y-[2px]"
+        >
+          🎙️ Open the Voice Tower
+        </Link>
+      )}
       {b.type === "voice_studio" && (
         <ul className="mt-3 grid grid-cols-1 gap-1 text-sm">
           {VOICE_STUDIO_UNLOCKS.map((u, i) => (

@@ -2,7 +2,7 @@ import * as Phaser from "phaser";
 import { playVoice } from "@/lib/audio/voice";
 import type { VillageTheme } from "@/lib/game/themes";
 import { Art, type ArtRef } from "../art/manifest";
-import { artScale, ensureArt } from "../textures";
+import { artProgress, artScale, ensureArt, sceneReady } from "../textures";
 import { CameraControls } from "../cameraControls";
 import { displayFont } from "../fonts";
 import type { Bridge } from "../bridge";
@@ -66,8 +66,9 @@ export default class WorldMapScene extends Phaser.Scene {
 
     this.drawSea();
     this.drawIsland();
-    await ensureArt(this, [Art.tree(0), Art.tree(1), Art.tree(2), Art.rock(), Art.bush()]);
+    await ensureArt(this, [Art.tree(0), Art.tree(1), Art.tree(2), Art.rock(), Art.bush()], artProgress(this));
     if (!this.alive) return;
+    sceneReady(this);
     this.drawDecor();
 
     const unsub = this.bridge.on("players", (p) => this.queue(p));

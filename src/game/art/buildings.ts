@@ -343,35 +343,48 @@ function armyCamp(level: number): IsoSvg {
   return a;
 }
 
-function voiceStudio(level: number): IsoSvg {
-  const accent = ["#ec4899", "#8b5cf6", "#06b6d4", "#f59e0b", "#eab308"][Math.min(4, level - 1)];
-  const a = new IsoSvg(3, 120);
+/**
+ * Voice Tower (type voice_studio): a slim tower in the village colour with a big loudspeaker horn
+ * and a microphone on top, sound waves (more with level), wood → stone → gold trim like the rest.
+ */
+function voiceTower(level: number): IsoSvg {
+  const t = tier(level);
+  const colour = T.roof;
+  const body = byTier(level, [WOOD_LIGHT, "#d6d3d1", "#f5f5f4"]);
+  const a = new IsoSvg(3, 170);
   glow(a, level);
-  a.shadow();
-  a.box(0.84, 0, 8, facesOf(tier(level) === 1 ? WOOD : "#94a3b8"), 0, 0, tier(level) === 1 ? "planks" : "stones");
-  a.box(0.6, 8, 40, facesOf(byTier(level, ["#e7c88f", "#f1f5f9", "#ffffff"])));
-  const L = a.faceLen(0.6);
-  a.onFace("left", 0.6, 8,
-    `<path d="M${L / 2 - 10} 0 v20 h20 v-20 z" fill="#334155"/>` +
-    `<rect x="0" y="30" width="${L}" height="5" fill="${accent}"/>`);
-  // speaker on the right wall
-  a.onFace("right", 0.6, 8,
-    `<rect x="${L / 2 - 14}" y="6" width="28" height="28" rx="4" fill="#1f2937"/>` +
-    `<circle cx="${L / 2}" cy="20" r="9" fill="#475569" stroke="${accent}" stroke-width="3"/>` +
-    `<rect x="0" y="30" width="${L}" height="5" fill="${accent}"/>`);
-  a.box(0.6, 48, 6, facesOf(accent));
-  // big microphone on the roof
-  const top = a.diamond(0.6, 54);
-  const cx = top.top[0];
-  const cy = (top.top[1] + top.bottom[1]) / 2;
-  a.raw(`<rect x="${cx - 2.5}" y="${cy - 34}" width="5" height="30" fill="#334155"/>` +
-    `<path d="M${cx - 14} ${cy - 30} a14 14 0 0 0 28 0" fill="none" stroke="#334155" stroke-width="3"/>` +
-    `<rect x="${cx - 10}" y="${cy - 58}" width="20" height="30" rx="10" fill="#cbd5e1" stroke="#334155" stroke-width="2.5"/>` +
-    `<line x1="${cx - 10}" y1="${cy - 46}" x2="${cx + 10}" y2="${cy - 46}" stroke="#64748b" stroke-width="2"/>`);
-  // sound waves
-  for (let i = 1; i <= Math.min(3, level); i++) {
-    a.raw(`<path d="M${cx + 16 + i * 7} ${cy - 54} q8 ${11} 0 ${22}" fill="none" stroke="${accent}" stroke-width="3" stroke-linecap="round"/>`);
+  a.shadow(0.75);
+  a.box(0.66, 0, 10, facesOf(t === 1 ? WOOD : STONE), 0, 0, t === 1 ? "planks" : "stones");
+  // the tower: body with colour bands and a little door
+  a.box(0.38, 10, 66, facesOf(body));
+  const L = a.faceLen(0.38);
+  const bands = [18, 40].map((y) => `<rect x="0" y="${y}" width="${L}" height="6" fill="${colour}"/>`).join("");
+  a.onFace("left", 0.38, 10, bands + `<path d="M${L / 2 - 6} 66 v-14 a6 6 0 0 1 12 0 v14 z" fill="#1c1208"/>`);
+  a.onFace("right", 0.38, 10, bands + `<circle cx="${L / 2}" cy="${30}" r="5" fill="#1f2937" stroke="${colour}" stroke-width="2"/>`);
+  // platform
+  a.box(0.52, 76, 7, facesOf(shade(colour, -0.15)));
+  const P = a.diamond(0.52, 83);
+  const cx = P.top[0];
+  const cy = (P.top[1] + P.bottom[1]) / 2;
+  // big loudspeaker horn pointing out to the right, on a post
+  const horn = t === 3 ? GOLD : "#e2e8f0";
+  a.raw(
+    `<rect x="${cx - 3}" y="${cy - 26}" width="6" height="26" fill="#334155"/>` +
+      `<path d="M${cx - 6} ${cy - 40} l10 -4 l26 -14 v44 l-26 -14 l-10 -4 z" fill="${horn}" stroke="#334155" stroke-width="2.5" stroke-linejoin="round"/>` +
+      `<ellipse cx="${cx + 30}" cy="${cy - 36}" rx="5" ry="22" fill="${colour}" stroke="#334155" stroke-width="2.5"/>` +
+      `<rect x="${cx - 12}" y="${cy - 46}" width="10" height="16" rx="3" fill="#475569" stroke="#334155" stroke-width="2"/>`,
+  );
+  // microphone on the left of the platform
+  a.raw(
+    `<line x1="${cx - 22}" y1="${cy}" x2="${cx - 22}" y2="${cy - 24}" stroke="#334155" stroke-width="3"/>` +
+      `<rect x="${cx - 29}" y="${cy - 44}" width="14" height="22" rx="7" fill="#cbd5e1" stroke="#334155" stroke-width="2.2"/>` +
+      `<line x1="${cx - 29}" y1="${cy - 35}" x2="${cx - 15}" y2="${cy - 35}" stroke="${colour}" stroke-width="2.5"/>`,
+  );
+  // sound waves out of the horn
+  for (let i = 1; i <= Math.min(3, 1 + Math.floor(level / 2)); i++) {
+    a.raw(`<path d="M${cx + 38 + i * 8} ${cy - 50 - i * 3} q${9 + i} ${14 + i * 3} 0 ${28 + i * 6}" fill="none" stroke="${colour}" stroke-width="3.2" stroke-linecap="round" opacity="${1 - i * 0.18}"/>`);
   }
+  if (t === 3) flag(a, P.left[0] + 4, P.left[1] - 2, T.flag, 22);
   return a;
 }
 
@@ -527,7 +540,7 @@ export function buildingSvg(type: BuildingType, level: number, size: number, the
     case "hero_hall": return heroHall(level);
     case "barracks": return barracks(level);
     case "army_camp": return armyCamp(level);
-    case "voice_studio": return voiceStudio(level);
+    case "voice_studio": return voiceTower(level);
     case "archer_tower": return archerTower(level);
     case "bomb_tower": return bombTower(level);
     case "walls": return plot(1); // walls are drawn segment by segment (wallSegmentSvg)

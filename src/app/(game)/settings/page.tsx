@@ -49,7 +49,7 @@ export default function SettingsPage() {
                 <p className="mt-1 text-xs text-slate-400">Signed in as {me.display_name}. Only the admin can change which character you are.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button variant="ghost" onClick={() => router.push("/characters")}>🦸 All heroes</Button>
-                  <Button variant="ghost" onClick={() => router.push("/voices")}>🎙️ Voice Studio</Button>
+                  <Button variant="ghost" onClick={() => router.push("/voices")}>🎙️ Voice Tower</Button>
                   <Button variant="ghost" onClick={signOut}>Sign out</Button>
                 </div>
               </div>

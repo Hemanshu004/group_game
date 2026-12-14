@@ -94,7 +94,7 @@ Players: Hemanshu (admin), Shailendra, Aarya, Subhash, Nirmal, Kanishka.
   middle with a 1-tile yard, a tight ring of 3×3 buildings round it inside the outer wall; barracks +
   army camps (east) and the Hero Hall (south, by the road) just outside the wall; trees, a pond,
   rocks and flowers only outside the walls, identical in every village. Town Hall 1 opens TH, mine,
-  cannon, vault, Hero Hall, barracks, army camp; TH2 walls (outer ring), archer tower, Voice Studio;
+  cannon, vault, Hero Hall, barracks, army camp, Voice Tower (built at Lv 1 for free); TH2 walls (outer ring), archer tower;
   TH3 2nd cannon; TH4 2nd army camp, bomb tower; TH5 2nd vault + inner wall ring round the Town Hall;
   TH6 2nd mine, 2nd archer tower; TH7 3rd cannon; TH8 3rd mine (`wall_rings` outlines,
   `game_settings.village_paths`).
@@ -127,7 +127,7 @@ Players: Hemanshu (admin), Shailendra, Aarya, Subhash, Nirmal, Kanishka.
 | Barracks | Train troops (time + gold) |
 | Army Camp | Troop capacity |
 | Hero Hall (Lv 1–10) | Max hero level = Hero Hall level; Hero Hall level ≤ Town Hall + 2 |
-| Voice Studio | Unlock voice slots and voice effects (section 8) |
+| Voice Tower (`voice_studio`) | Tower with a loudspeaker + mic in the village colour; tap opens the Voice Tower screen; level unlocks voice slots and effects (section 8) |
 | Cannon | Ground defense |
 | Archer Tower | Ranged defense |
 | Bomb Tower | Splash defense (unlocks later) |
@@ -306,7 +306,11 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
     otherwise every clip waited for a Supabase auth round trip, or got the login page instead of audio.
   - A 🔊 bubble shows over the speaking character.
   - Settings → Voices (everyone): on/off + volume, saved per player on the device (localStorage); ON by default.
-  - **🎙️ Voice Studio screen** (`/voices`; buttons on the Heroes screen and in Settings): all 6 heroes,
+  - **🎙️ Voice Tower screen** (`/voices`; tapping the Voice Tower building in the village, the
+    building panel, the Heroes screen and Settings; "🔨 Upgrade tower" opens `/village?select=voice_studio`).
+    Every village has the tower at Lv ≥ 1 from TH1 (migration 19: slot `unlock_th` 1, trigger
+    `voice_tower_built` keeps it at Lv ≥ 1). Voice settings v2: every device was reset once to ON, ≥ 80%.
+    The screen shows all 6 heroes,
     locked ones too; per hero play buttons for Battle cry (drop), Ability shout, Battle chatter (each
     battle_N), Tap, Victory, Defeat, Taunt (tap if no taunt file); missing lines greyed "Not recorded
     yet"; ▶ Play all per hero; voice on/off + volume at the top. The hero detail panel's "Voice lines"
@@ -459,8 +463,21 @@ test users + Supabase redirect URL for the Vercel domain).
   10 min in an httpOnly `gc_link` cookie, so most page loads make no database call; it sends a
   `Server-Timing` header (auth / db / proxy ms). All pages are static; all game data is fetched from
   the browser straight to Supabase (no server rendering of data).
-- **Phaser:** one shared lazy `loadPhaser()` (prefetched when the app is idle); scenes are destroyed on
-  leaving a screen and the WebGL context is released; `powerPreference: high-performance`, no MSAA.
+- **Phaser:** one shared lazy `loadPhaser()` (prefetched when the app is idle and as soon as a game screen's
+  code loads); scenes are destroyed on leaving a screen and the WebGL context is released;
+  `powerPreference: high-performance`, no MSAA. The game canvas shows a progress bar (engine download,
+  then art: `artProgress` / `sceneReady` events from `src/game/textures.ts`).
+- **Never load forever (migration 19 fixes, 2026-12-14):** every Supabase request aborts after 15 s; start-up
+  (`refreshMe`) times out after 8 s per step; ANY `game_boot` error (not just "missing function") falls back
+  to the separate reads and is logged (`[game] game_boot failed`). Until the player is known, `BootGate`
+  covers the screen with a progress bar; on failure it shows the reason + 🔄 Retry (and keeps retrying).
+  `<Loading>` shows the reason + Retry after an error or 8 s. The world map loads players / heroes / gear in
+  parallel with start-up. (Cause of the "Loading the island…" hang: a `game_boot` error other than
+  PGRST202 used to retry silently forever.)
+- **Service worker** (`public/sw.js`, production only): `/_next/static/` cache-first, `/assets/`
+  stale-while-revalidate; pages, API and Supabase are never cached.
+- Load test (Slow 4G + 4× CPU, phone screen, mocked Supabase): cold map ready ≈ 6.4 s (≈ 750 KB, limited by
+  bandwidth), warm (cached) map ready 2.0 → 1.5 s, village ≈ 1.6 s.
 
 ## 13. Environment variables
 ```

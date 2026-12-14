@@ -8,7 +8,7 @@ import type { HeroLook } from "@/lib/game/progression";
 import { DEFAULT_THEME, type VillageTheme } from "@/lib/game/themes";
 import { Art, type ArtRef } from "../art/manifest";
 import { buildingFlag } from "../art/buildings";
-import { artScale, ensureArt } from "../textures";
+import { artProgress, artScale, ensureArt, sceneReady } from "../textures";
 import { CameraControls } from "../cameraControls";
 import { displayFont } from "../fonts";
 import type { Bridge } from "../bridge";
@@ -198,8 +198,9 @@ export default class BattleScene extends Phaser.Scene {
       ...[0, 1, 2, 3, 4].map((v) => Art.flowers(v)),
       Art.dust(), Art.sparkle(), Art.rubble(1), Art.rubble(3), Art.rubble(4), Art.tombstone(),
       Art.arrow(), Art.ball(), Art.bomb(), Art.orb(), Art.meteor(), Art.coin(), Art.flame(), Art.smoke(),
-    ]);
+    ], artProgress(this));
     if (!this.alive) return;
+    sceneReady(this);
 
     // shared emitters (one draw batch each): footstep dust, building debris
     this.steps = this.add.particles(0, 0, Art.dust().key, {

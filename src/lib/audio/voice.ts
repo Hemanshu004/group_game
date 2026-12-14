@@ -54,10 +54,20 @@ export function setVoicePlayer(playerId: string | null | undefined) {
   settingListeners.forEach((f) => f(s));
 }
 
+/**
+ * Settings version: bumping it turns voices back ON (at a good volume) once for everyone, e.g.
+ * players who switched them off or down while voices weren't working yet.
+ */
+const SETTINGS_V = 2;
+
 export function voiceSettings(): VoiceSettings {
   if (typeof window === "undefined") return DEFAULTS;
   try {
-    const s = JSON.parse(localStorage.getItem(storeKey()) ?? "{}");
+    let s = JSON.parse(localStorage.getItem(storeKey()) ?? "{}");
+    if (s.v !== SETTINGS_V) {
+      s = { on: true, volume: Math.max(typeof s.volume === "number" ? s.volume : 0, DEFAULTS.volume), v: SETTINGS_V };
+      localStorage.setItem(storeKey(), JSON.stringify(s));
+    }
     return {
       on: s.on !== false,
       volume: typeof s.volume === "number" ? Math.min(1, Math.max(0, s.volume)) : DEFAULTS.volume,
@@ -68,7 +78,7 @@ export function voiceSettings(): VoiceSettings {
 }
 
 export function setVoiceSettings(s: Partial<VoiceSettings>) {
-  const next = { ...voiceSettings(), ...s };
+  const next = { ...voiceSettings(), ...s, v: SETTINGS_V };
   localStorage.setItem(storeKey(), JSON.stringify(next));
   applyVolume(next);
   if (!next.on) stopVoice();
