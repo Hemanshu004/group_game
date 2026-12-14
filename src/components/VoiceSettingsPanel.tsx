@@ -1,15 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { Panel, Title } from "@/components/ui";
 import { useVoiceSettings } from "@/lib/audio/useVoice";
 import { playVoice, setVoiceSettings } from "@/lib/audio/voice";
 
 /** Settings → Voices: on/off and volume (saved per player on this device). */
-export function VoiceSettingsPanel({ testId }: { testId?: string | null }) {
+export function VoiceSettingsPanel({ testId, studioLink = false, className }: { testId?: string | null; studioLink?: boolean; className?: string }) {
   const s = useVoiceSettings();
   return (
-    <Panel>
-      <Title>Voices</Title>
+    <Panel className={className}>
+      <div className="flex items-center justify-between gap-2">
+        <Title>Voices</Title>
+        {studioLink && (
+          <Link href="/voices" className="font-display rounded-xl bg-sky-500 px-3 py-1 text-sm text-white shadow-[0_3px_0_#0369a1] active:translate-y-[2px]">
+            🎙️ Voice Studio
+          </Link>
+        )}
+      </div>
       <div className="mt-2 flex flex-wrap items-center gap-4">
         <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-700">
           <input

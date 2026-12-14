@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { useLive } from "@/lib/live";
 import { useGame } from "@/components/GameContext";
 import type { FeedItem } from "@/lib/game/types";
 
@@ -17,7 +18,8 @@ import type { FeedItem } from "@/lib/game/types";
 const SHOW_MS = 10_000;
 const FADE_MS = 400;
 const MAX_TOASTS = 3;
-const POLL_MS = 10_000;
+/** Live updates bring new lines at once (useLive); this slower check is only a safety net. */
+const POLL_MS = 60_000;
 
 type Toast = FeedItem & { leaving: boolean };
 
@@ -81,6 +83,7 @@ export function FeedToasts({ hidden = false, className = "" }: { hidden?: boolea
     };
 
     void check();
+    checkRef.current = check;
     const t = window.setInterval(() => {
       if (!document.hidden) void check();
     }, POLL_MS);
@@ -89,6 +92,9 @@ export function FeedToasts({ hidden = false, className = "" }: { hidden?: boolea
       window.clearInterval(t);
     };
   }, [me, show]);
+
+  const checkRef = useRef<(() => Promise<void>) | null>(null);
+  useLive(["feed"], () => void checkRef.current?.());
 
   useEffect(() => {
     const map = timers.current;

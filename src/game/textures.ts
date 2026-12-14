@@ -21,13 +21,38 @@ function rasterise(svg: string): Promise<HTMLCanvasElement> {
   });
 }
 
-function loadImage(scene: Phaser.Scene, key: string, url: string): Promise<void> {
+/**
+ * Load one image into the scene's textures. Resolves true when it is there, false when it
+ * failed (bad signal, phone just woke up). Only THIS file's success / error counts: an error
+ * on another file must not end this load early.
+ */
+function loadImage(scene: Phaser.Scene, key: string, url: string): Promise<boolean> {
   return new Promise((resolve) => {
-    scene.load.image(key, url);
-    scene.load.once(`filecomplete-image-${key}`, () => resolve());
-    scene.load.once("loaderror", () => resolve());
-    scene.load.start();
+    if (scene.textures.exists(key)) return resolve(true);
+    const load = scene.load;
+    const done = (ok: boolean) => {
+      load.off(`filecomplete-image-${key}`, onOk);
+      load.off("loaderror", onErr);
+      resolve(ok || scene.textures.exists(key));
+    };
+    const onOk = () => done(true);
+    const onErr = (file: Phaser.Loader.File) => file.key === key && done(false);
+    load.once(`filecomplete-image-${key}`, onOk);
+    load.on("loaderror", onErr);
+    load.image(key, url);
+    load.start();
   });
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** An image with a few retries (1 s, 3 s): one failed download no longer hides a hero until a refresh. */
+async function loadImageRetry(scene: Phaser.Scene, key: string, url: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await sleep(attempt === 1 ? 1000 : 3000);
+    if (!scene.sys?.game) return; // scene gone
+    if (await loadImage(scene, key, attempt ? `${url}${url.includes("?") ? "&" : "?"}r=${attempt}` : url)) return;
+  }
 }
 
 /** Make sure every art texture exists (creates missing ones once). */
@@ -45,7 +70,11 @@ export async function ensureArt(scene: Phaser.Scene, refs: ArtRef[]): Promise<vo
           ? rasterise(entry.svg()).then((canvas) => {
               if (!tm.exists(key)) tm.addCanvas(key, canvas);
             })
-          : loadImage(scene, key, entry.url);
+          : loadImageRetry(scene, key, entry.url);
+      // a failed job is forgotten, so the next call tries again
+      job = job.then(() => {
+        if (!tm.exists(key)) map!.delete(key);
+      });
       map.set(key, job);
     }
     jobs.push(job);

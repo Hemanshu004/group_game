@@ -43,3 +43,6 @@ voices-src/
 
 # private source photos (never commit)
 private-photos/
+
+# Supabase CLI local state
+supabase/.temp/

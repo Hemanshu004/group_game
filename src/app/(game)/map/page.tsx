@@ -9,6 +9,8 @@ import { useGame } from "@/components/GameContext";
 import { CharacterArt } from "@/components/CharacterArt";
 import { Button, Panel, Pill } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { useLive } from "@/lib/live";
+import { Loading } from "@/components/Loading";
 import { ROLE_LABEL } from "@/lib/game/characters";
 import { Stars } from "@/components/GearUI";
 import { heroLook, heroStats, skinArt, statRows } from "@/lib/game/progression";
@@ -36,15 +38,18 @@ export default function WorldMapPage() {
   const [attack, setAttack] = useState<{ id: string; s: AttackStatus } | null>(null);
 
   const load = useCallback(async () => {
-    if (!me || !Object.keys(characters).length) return;
+    const myId = me?.id;
+    if (!myId || !Object.keys(characters).length) return;
     const sb = supabaseBrowser();
-    const [{ data }, { data: h }, { data: g }] = await Promise.all([
+    const [{ data, error }, { data: h, error: he }, { data: g, error: ge }] = await Promise.all([
       sb.from("players")
         .select("id, display_name, is_bot, character_id, town_hall_level, trophies, map_spot, shield_until")
         .order("map_spot"),
       sb.from("player_heroes").select("player_id, character_id, level, stars"),
       sb.from("player_gear").select("player_id, slot, rarity, level, equipped_on").not("equipped_on", "is", null),
     ]);
+    // a failed reload keeps the map as it is (no empty island while the phone wakes up)
+    if (error || he || ge || !data) return;
     setHeroRows((h ?? []) as HeroRow[]);
     setGearRows((g ?? []) as GearRow[]);
     const list = (data ?? []) as Row[];
@@ -58,7 +63,7 @@ export default function WorldMapPage() {
           id: r.id,
           name: c?.name ?? r.display_name,
           isBot: r.is_bot,
-          isMe: r.id === me.id,
+          isMe: r.id === myId,
           th: r.town_hall_level,
           trophies: r.trophies,
           spot: r.map_spot,
@@ -71,7 +76,11 @@ export default function WorldMapPage() {
         };
       }),
     );
-  }, [me, characters, bridge, skinOf, themeOf]);
+    // only my id matters here: a gold change must not reload the whole map
+  }, [me?.id, characters, bridge, skinOf, themeOf]);
+
+  // live: Town Halls, trophies, heroes of everyone
+  useLive(["players", "heroes", "battles"], () => void load());
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -110,6 +119,7 @@ export default function WorldMapPage() {
   return (
     <>
       <PhaserGame loadScene={loadScene} bridge={bridge} background="#3b9ad9" />
+      {!rows.length && <Loading label="Loading the island…" />}
 
       {/* group feed: new events as toasts + 📜 Activity (hidden on phones while a village popup is open) */}
       <FeedToasts className="bottom-3" hidden={Boolean(r)} />

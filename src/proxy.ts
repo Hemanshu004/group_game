@@ -76,6 +76,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icon.svg|icons/|manifest.webmanifest|sw.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // pages only: static files (art, voice clips), the voice list and the version check need no login
+    // check (it would add a round trip to every clip, or send the login page instead of audio)
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg|icons/|assets/|api/voices|api/version|manifest.webmanifest|sw.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|mp3|m4a|ogg|opus|webm|wav|aac|json)$).*)",
   ],
 };

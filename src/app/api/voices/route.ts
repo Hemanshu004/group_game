@@ -14,7 +14,7 @@ import { cacheLife } from "next/cache";
  * Built once when the app is built (cached as long as possible), and read fresh on every request in dev.
  */
 const IDS = ["hemanshu", "shailendra", "aarya", "subhash", "nirmal", "kanishka"];
-const CATEGORIES = ["tap", "drop", "ability", "win", "defeat", "battle"];
+const CATEGORIES = ["tap", "drop", "ability", "win", "defeat", "battle", "taunt"];
 const EXT = /\.(mp3|m4a|ogg|oga|opus|webm|wav|aac)$/i;
 
 type Manifest = Record<string, Record<string, string[]>>;

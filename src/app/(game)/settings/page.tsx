@@ -3,13 +3,18 @@
 import { useRouter } from "next/navigation";
 import { useGame } from "@/components/GameContext";
 import { CharacterArt } from "@/components/CharacterArt";
-import { DevTools } from "@/components/DevTools";
+import dynamic from "next/dynamic";
 import { VoiceSettingsPanel } from "@/components/VoiceSettingsPanel";
 import { RaidAlertsPanel } from "@/components/RaidAlertsPanel";
 import { Button, Panel, Title } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { ROLE_LABEL } from "@/lib/game/characters";
 import { skinArt } from "@/lib/game/progression";
+
+// admin only: not downloaded by anyone else
+const DevTools = dynamic(() => import("@/components/DevTools").then((m) => m.DevTools), {
+  loading: () => <p className="text-center font-bold text-slate-400">Loading Dev tools…</p>,
+});
 
 export default function SettingsPage() {
   const { me, myCharacter, isAdmin, skinOf } = useGame();
@@ -44,6 +49,7 @@ export default function SettingsPage() {
                 <p className="mt-1 text-xs text-slate-400">Signed in as {me.display_name}. Only the admin can change which character you are.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button variant="ghost" onClick={() => router.push("/characters")}>🦸 All heroes</Button>
+                  <Button variant="ghost" onClick={() => router.push("/voices")}>🎙️ Voice Studio</Button>
                   <Button variant="ghost" onClick={signOut}>Sign out</Button>
                 </div>
               </div>
@@ -56,7 +62,7 @@ export default function SettingsPage() {
           )}
         </Panel>
 
-        <VoiceSettingsPanel testId={myCharacter?.id} />
+        <VoiceSettingsPanel testId={myCharacter?.id} studioLink />
 
         {me?.character_id && <RaidAlertsPanel />}
 

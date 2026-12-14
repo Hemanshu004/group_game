@@ -58,6 +58,8 @@ export interface VillageChief {
 
 interface View {
   b: Building;
+  /** The upgrade timer bar has something drawn (cleared when the upgrade ends). */
+  barDrawn?: boolean;
   artKey: string;
   /** The building sprite (for walls: the front-most segment, used as the anchor). */
   sprite: Phaser.GameObjects.Image;
@@ -161,6 +163,7 @@ export default class VillageScene extends Phaser.Scene {
   private selectedId: string | null = null;
   private heroSprites: Phaser.GameObjects.GameObject[] = [];
   private heroKey = "";
+  private heroRetries = 0;
   private plan: VillagePlan | null = null;
   private ground: Phaser.GameObjects.GameObject[] = [];
   private troopSprites: Phaser.GameObjects.Image[] = [];
@@ -744,7 +747,20 @@ export default class VillageScene extends Phaser.Scene {
       (chief ? `C:${chief.id}${chief.artPath}${chief.look ? lookKey(chief.look) : ""}${chief.label}|` : "") +
       heroes.map((h) => `${h.id}${h.artPath}${h.look ? lookKey(h.look) : ""}`).join("|");
     if (key === this.heroKey || !this.plan) return;
-    this.heroKey = key;
+    // a hero whose picture isn't loaded yet: load it and place everyone again (never left out for good)
+    const refs = [...heroes.map((h) => Art.character(h.artPath)), ...(chief ? [Art.character(chief.artPath)] : [])];
+    const missing = refs.filter((r) => !this.textures.exists(r.key));
+    if (missing.length) {
+      this.heroKey = "";
+      if (this.heroRetries++ < 5) {
+        void ensureArt(this, missing).then(() => {
+          if (this.alive && this.heroKey === "") this.placeHeroes(heroes, chief);
+        });
+      }
+    } else {
+      this.heroKey = key;
+      this.heroRetries = 0;
+    }
     for (const h of this.heroSprites) {
       this.tweens.killTweensOf(h);
       h.destroy();
@@ -1136,9 +1152,14 @@ export default class VillageScene extends Phaser.Scene {
     for (const v of this.views.values()) {
       const { b, sprite, bar, timer, bubble, bubbleText } = v;
       const top = sprite.y - this.visibleHeight(sprite);
-      bar.clear();
+      // only redraw the timer bar while something is being built (no work for idle buildings)
+      if (v.barDrawn) {
+        bar.clear();
+        v.barDrawn = false;
+      }
 
       if (b.upgrade_ends_at && b.upgrade_started_at) {
+        v.barDrawn = true;
         if (!v.fx) v.fx = this.makeFx(v);
         const start = Date.parse(b.upgrade_started_at);
         const end = Date.parse(b.upgrade_ends_at);

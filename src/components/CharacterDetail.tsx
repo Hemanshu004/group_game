@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CharacterArt } from "@/components/CharacterArt";
+import { VoiceLineButtons } from "@/components/VoiceLines";
 import { unlockBlocker } from "@/components/CharacterCards";
 import { GearPicker, GearTile, Stars } from "@/components/GearUI";
 import { Button, GoldCoin, Panel } from "@/components/ui";
@@ -13,7 +14,6 @@ import {
 } from "@/lib/game/progression";
 import type { CharacterDef, CharacterEntry, CharactersState, Gear, GearSlot } from "@/lib/game/types";
 
-const VOICE_SLOTS = ["Battle cry", "Ability shout", "Victory", "Defeat", "Taunt"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const md = (s?: string) => (s ? `${MONTHS[Number(s.slice(0, 2)) - 1] ?? "?"} ${Number(s.slice(3))}` : "?");
 
@@ -256,14 +256,7 @@ export function DetailModal({
 
               <div className="mt-4">
                 <h3 className="font-display text-lg">Voice lines</h3>
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {VOICE_SLOTS.map((v) => (
-                    <button key={v} disabled className="rounded-xl bg-slate-100 px-3 py-1.5 text-sm font-bold text-slate-400">
-                      ▶ {v}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-1 text-xs text-slate-400">Recording and playback arrive with the Voice Studio (Phase 4).</p>
+<VoiceLineButtons id={c.id} playAll className="mt-1" />
               </div>
             </div>
           </div>

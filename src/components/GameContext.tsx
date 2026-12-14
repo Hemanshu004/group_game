@@ -8,6 +8,8 @@ import { themeFor, type VillageColorRow, type VillageTheme } from "@/lib/game/th
 import { fmtGold } from "@/lib/game/format";
 import { Toast } from "./ui";
 import { setVoicePlayer } from "@/lib/audio/voice";
+import { startLive, useLive } from "@/lib/live";
+import { maybeReloadAfterNavigation, watchVersion } from "@/lib/appVersion";
 import { skinDef, type ProgressionConfig, type SkinDef } from "@/lib/game/progression";
 
 interface GameState {
@@ -62,8 +64,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const bonusAsked = useRef(false);
 
   const refreshColors = useCallback(async () => {
-    const { data } = await supabaseBrowser().from("village_colors").select("character_id, roof, flag");
-    setColors(Object.fromEntries(((data ?? []) as VillageColorRow[]).map((r) => [r.character_id, r])));
+    const { data, error } = await supabaseBrowser().from("village_colors").select("character_id, roof, flag");
+    if (!error && data) setColors(Object.fromEntries((data as VillageColorRow[]).map((r) => [r.character_id, r])));
   }, []);
 
   const refreshStatus = useCallback(async () => {
@@ -81,65 +83,154 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const refreshSkins = useCallback(async () => {
-    const { data } = await supabaseBrowser().rpc("hero_skins");
-    const rows = (data ?? []) as { player_id: string; character_id: string; skin: string }[];
+  const applySkins = useCallback((rows: { player_id: string; character_id: string; skin: string }[]) => {
     setSkins(Object.fromEntries(rows.map((r) => [`${r.player_id}/${r.character_id}`, r.skin])));
   }, []);
 
+  const refreshSkins = useCallback(async () => {
+    const { data, error } = await supabaseBrowser().rpc("hero_skins");
+    if (!error && Array.isArray(data)) applySkins(data);
+  }, [applySkins]);
+
+  /** Just my players row (gold, trophies, Town Hall …) + the top-bar status. */
+  const refreshPlayer = useCallback(async () => {
+    const sb = supabaseBrowser();
+    const { data: s } = await sb.auth.getSession();
+    const uid = s.session?.user.id;
+    if (!uid) return;
+    const [{ data: player, error }] = await Promise.all([
+      sb.from("players").select("*").eq("id", uid).maybeSingle(),
+      refreshStatus(),
+    ]);
+    if (!error && player) setMe(player as Player);
+  }, [refreshStatus]);
+
+  const retryTimer = useRef<number | undefined>(undefined);
+  const refreshMeRef = useRef<() => Promise<void>>(async () => {});
+  const retries = useRef(0);
+
+  /**
+   * Everything the app needs when it opens, in one call (game_boot). A failed request (phone just
+   * woke up, flaky signal, login token being refreshed) never replaces good data with empty lists:
+   * the old data stays on screen and the load is retried.
+   */
   const refreshMe = useCallback(async () => {
     const sb = supabaseBrowser();
-    const { data: auth } = await sb.auth.getUser();
-    if (!auth.user) {
-      router.replace("/login");
+    window.clearTimeout(retryTimer.current);
+    const retry = () => {
+      const wait = Math.min(15000, 1000 * 2 ** retries.current++);
+      retryTimer.current = window.setTimeout(() => void refreshMeRef.current(), wait);
+    };
+    // the login is stored on this device: no network needed to know who I am
+    const { data: sess } = await sb.auth.getSession();
+    const user = sess.session?.user;
+    if (!user) {
+      // signed out (or the login expired for good): the server check sends us to /login
+      const { data: again, error } = await sb.auth.getUser();
+      if (!again.user && !error?.message?.match(/fetch|network/i)) router.replace("/login");
+      else retry();
       return;
     }
-    const [{ data: player }, { data: admin }, { data: settings }, { data: defs }, { data: cfg }, { data: troopRows }] = await Promise.all([
-      sb.from("players").select("*").eq("id", auth.user.id).maybeSingle(),
-      sb.rpc("is_admin"),
-      sb.from("game_settings").select("group_name").maybeSingle(),
-      sb.from("character_defs").select("*").order("sort"),
-      sb.from("hero_progression_config").select("key, value"),
-      sb.from("troop_defs").select("*").order("sort"),
-    ]);
+
+    type Boot = {
+      player: Player | null; is_admin: boolean; group_name: string | null; characters: CharacterDef[];
+      config: Record<string, unknown>; troops: TroopDef[]; colors: VillageColorRow[] | null;
+      skins: { player_id: string; character_id: string; skin: string }[] | null; status: MyStatus | null; bonus_due: boolean;
+    };
+    let boot: Boot | null = null;
+    const r = await sb.rpc("game_boot");
+    if (!r.error) boot = r.data as Boot;
+    else if (r.error.code === "PGRST202" || /game_boot/.test(r.error.message)) {
+      // migration 18 not run yet: the old separate reads
+      const [p, a, st, d, c, t, col, sk, ms] = await Promise.all([
+        sb.from("players").select("*").eq("id", user.id).maybeSingle(),
+        sb.rpc("is_admin"),
+        sb.from("game_settings").select("group_name").maybeSingle(),
+        sb.from("character_defs").select("*").order("sort"),
+        sb.from("hero_progression_config").select("key, value"),
+        sb.from("troop_defs").select("*").order("sort"),
+        sb.from("village_colors").select("character_id, roof, flag"),
+        sb.rpc("hero_skins"),
+        sb.rpc("my_status"),
+      ]);
+      if (!p.error && !d.error && !c.error && !t.error) {
+        const pl = p.data as Player | null;
+        boot = {
+          player: pl, is_admin: Boolean(a.data), group_name: st.data?.group_name ?? null,
+          characters: (d.data ?? []) as CharacterDef[],
+          config: Object.fromEntries(((c.data ?? []) as { key: string; value: unknown }[]).map((x) => [x.key, x.value])),
+          troops: (t.data ?? []) as TroopDef[], colors: col.error ? null : (col.data as VillageColorRow[]),
+          skins: Array.isArray(sk.data) ? sk.data : null, status: (ms.data as MyStatus) ?? null,
+          bonus_due: Boolean(pl?.character_id),
+        };
+      }
+    }
+    if (!boot) return retry();
+    retries.current = 0;
+
+    const player = boot.player;
     if (!player) {
       router.replace("/login?error=not_allowed");
       return;
     }
-    setIsAdmin(Boolean(admin));
-    if (settings?.group_name) setGroupName(settings.group_name);
-    setCharacters(Object.fromEntries(((defs ?? []) as CharacterDef[]).map((c) => [c.id, c])));
-    const cfgRows = (cfg ?? []) as { key: string; value: unknown }[];
-    if (cfgRows.length) setConfig(Object.fromEntries(cfgRows.map((r) => [r.key, r.value])) as unknown as ProgressionConfig);
-    setTroops((troopRows ?? []) as TroopDef[]);
-    if (player.character_id) {
-      refreshSkins();
-      refreshColors();
-      refreshStatus();
-    }
-    setMe(player as Player);
+    setIsAdmin(Boolean(boot.is_admin));
+    if (boot.group_name) setGroupName(boot.group_name);
+    if (boot.characters?.length) setCharacters(Object.fromEntries(boot.characters.map((c) => [c.id, c])));
+    if (boot.config && Object.keys(boot.config).length) setConfig(boot.config as unknown as ProgressionConfig);
+    if (boot.troops?.length) setTroops(boot.troops);
+    if (boot.colors) setColors(Object.fromEntries(boot.colors.map((x) => [x.character_id, x])));
+    if (boot.skins) applySkins(boot.skins);
+    if (boot.status) setStatus(boot.status);
+    setMe(player);
     // Daily login bonus: once per IST day, granted server-side.
-    if (player.character_id && !bonusAsked.current) {
+    if (player.character_id && boot.bonus_due && !bonusAsked.current) {
       bonusAsked.current = true;
       const { data: bonus } = await sb.rpc("claim_daily_bonus");
-      const r = bonus as { granted: boolean; gold: number } | null;
-      if (r?.granted) {
-        const { data: fresh } = await sb.from("players").select("*").eq("id", auth.user.id).maybeSingle();
-        if (fresh) setMe(fresh as Player);
-        setToast(`☀️ Daily bonus: +${fmtGold(r.gold)} gold`);
+      const b = bonus as { granted: boolean; gold: number } | null;
+      if (b?.granted) {
+        await refreshPlayer();
+        setToast(`☀️ Daily bonus: +${fmtGold(b.gold)} gold`);
         window.setTimeout(() => setToast(null), 3500);
       }
     }
     // Not linked to a character yet: only the admin may still open Settings.
-    if (!player.character_id && !(admin && window.location.pathname.startsWith("/settings"))) {
+    if (!player.character_id && !(boot.is_admin && window.location.pathname.startsWith("/settings"))) {
       router.replace("/unlinked");
     }
-  }, [router, refreshSkins, refreshColors, refreshStatus]);
+  }, [router, applySkins, refreshPlayer]);
+  useEffect(() => {
+    refreshMeRef.current = refreshMe;
+  });
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     refreshMe();
+    return () => window.clearTimeout(retryTimer.current);
   }, [refreshMe]);
+
+  // live: my row changed (gold, trophies…) → reload it; buildings / heroes → builders + level
+  useEffect(() => startLive(me?.id ?? null), [me?.id]);
+  useLive(["me", "buildings", "heroes", "resume"], (t) => {
+    if (t === "resume") void refreshMe();
+    else if (t === "me") void refreshPlayer();
+    else {
+      void refreshStatus();
+      if (t === "heroes") void refreshSkins();
+    }
+  });
+
+  // the game engine (Phaser, ~310 KB) downloads in the background once the app is idle,
+  // so the World map / Village open at once even when the app was opened on another tab
+  useEffect(() => {
+    const go = () => void import("@/game/PhaserGame").then((m) => m.loadPhaser()).catch(() => {});
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(go);
+    else window.setTimeout(go, 1500);
+  }, []);
+
+  // new versions: reload by itself (never mid-battle)
+  useEffect(() => watchVersion(), []);
+  useEffect(() => maybeReloadAfterNavigation(), [path]);
 
   // Re-check when navigating (e.g. the admin just linked themselves)
   useEffect(() => {

@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
+import { reloadForNewVersion } from "@/lib/appVersion";
 
 /** Friendly error screen for anything that crashes inside a page. */
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
-    console.error(error);
+    // an old open tab after a new deploy: load the new version instead of showing an error
+    reloadForNewVersion(error);
   }, [error]);
   return (
     <main className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-sky-400 to-green-500 p-6">

@@ -289,17 +289,28 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
     `voices-src/` (git-ignored).
   - When: **tap** = tapping a character anywhere (village, Heroes screen, world map, hero unlock
     celebration) · **drop** = hero deployed · **battle_N** = a random one every 15 s while the hero is
-    alive (first 15 s after the drop; a single battle_1 just repeats) · **ability** = every ability use · **defeat** = the hero falls ·
+    alive (first 15 s after the drop; a single battle_1 just repeats; **defending heroes too**, starting
+    ~4 s after the first drop, one after another; also in replays) · **taunt** (`<id>_taunt.mp3`, else
+    the tap clip) · **ability** = every ability use · **defeat** = the hero falls ·
     **win / defeat** = battle end screen (win if ≥ 1★, else defeat): **every hero used speaks, one by
     one, in the order they were dropped**, ~0.5 s apart, after any line still playing; the speaking
     hero's portrait on the end screen is highlighted; "Return home" stops the voices. Files are detected automatically (no hardcoded list): new clips need a rebuild /
     redeploy in production, and show up on reload in dev.
   - One voice at a time: a new line is skipped while a voice plays, except ability / win / defeat,
     which cut off battle chatter. A missing category falls back to any clip of that character; no clips = silent.
-  - Web Audio playback; the battle's heroes are preloaded, others load on first use; the audio is
-    unlocked on the first tap (iPhone Safari) and plays even with the iPhone silent switch on.
+  - Web Audio playback; the battle's heroes (raiders + defenders) are preloaded, others load on first
+    use. Phones lock audio until a tap and again after sleeping / backgrounding, so **every tap** wakes
+    the audio if it isn't running, and coming back to the app tries to resume it; plays even with the
+    iPhone silent switch on. A failed download (manifest or clip) is retried next time, never remembered.
+  - Voice files, `/api/voices` and `/api/version` bypass the login proxy (`src/proxy.ts` matcher):
+    otherwise every clip waited for a Supabase auth round trip, or got the login page instead of audio.
   - A 🔊 bubble shows over the speaking character.
-  - Settings → Voices (everyone): on/off + volume, saved per player on the device (localStorage).
+  - Settings → Voices (everyone): on/off + volume, saved per player on the device (localStorage); ON by default.
+  - **🎙️ Voice Studio screen** (`/voices`; buttons on the Heroes screen and in Settings): all 6 heroes,
+    locked ones too; per hero play buttons for Battle cry (drop), Ability shout, Battle chatter (each
+    battle_N), Tap, Victory, Defeat, Taunt (tap if no taunt file); missing lines greyed "Not recorded
+    yet"; ▶ Play all per hero; voice on/off + volume at the top. The hero detail panel's "Voice lines"
+    use the same buttons (`src/components/VoiceLines.tsx`). In-app recording is still Phase 4.
 - **Taunt:** after a successful raid, attacker can attach their taunt line; the defender hears it
   when they open the replay.
 - Global mute toggle + per-character mute.
@@ -356,15 +367,16 @@ shared integer function (`src/lib/game/progression.ts` → moved into `/shared` 
   closing the tab still uses them up.
 - **Why can't I attack:** `attack_status(target)` is the one check (start_battle uses it too); the
   Attack button (scout screen + world map popup) shows the exact reason: battle in progress (another
-  tab/device, with minutes left), army empty (no troops and no hero picked), target shielded,
-  target under attack by someone else, same-target cooldown (with minutes left).
+  tab/device, with minutes left), army empty (no troops and no hero picked), target under attack by
+  someone else (shield / cooldown only if turned back on).
 - The attack page must start fresh every time it is shown: Next.js `cacheComponents` keeps visited
   pages alive in a hidden React `<Activity>` with their old state (the attack page remounts via a key).
-- Rules: **no daily attack limit** — attack as often as you like. **5-minute shield** after being
-  raided with ≥ 1 star (attacking removes your own shield); **5-minute cooldown** before attacking
-  the same player again, except via **Revenge** (once, from the defense log)
-  (`economy_config.attacks.shield_minutes` / `same_target_cooldown_minutes`). Shields show as 🛡️ on
-  the World map. Test bots never get shields or cooldowns.
+- Rules: **no daily attack limit, no shield, no same-target cooldown** (user decision 2026-12-14,
+  migration 18: `economy_config.attacks.shield_minutes` / `same_target_cooldown_minutes` = 0 = off;
+  Dev tools can turn them back on, and the 🛡️ map icon / Revenge-skips-cooldown code still works then).
+  Anyone can attack anyone again at once. Still blocked: a target someone else is raiding right now
+  (two open battles on one village can't both be settled). Revenge stays as a shortcut in the battle log.
+  The 3-minute battle timer stays.
 - Notifications (web push, max 3/day, `economy_config.attacks.push_per_day`): "⚔️ Nirmal raided you —
   2★, stole 340 gold"; tapping opens the battle log. Turned on per device in Settings → Raid alerts
   (iPhone: only from the Home Screen app). Sent by `verify-battle` (VAPID, own RFC 8291 code).
@@ -416,6 +428,33 @@ Hall of Fame, push notifications. (No shop.)
 **Phase 6 — Polish & launch:** sounds, animations, performance on phones, landscape handling,
 deploy to Vercel, README with setup steps and how to add the 6 friends (app allowlist + Google
 test users + Supabase redirect URL for the Vercel domain).
+
+## 12. Live data & phones (fixes 2026-12-14, migration 18)
+
+- **Why heroes vanished / "refresh needed"** (all fixed): (1) after a battle the app reloaded the
+  character list and a failed request (phone just woke, token refreshing, weak signal) replaced it with
+  an EMPTY list, and a failed login check even sent people to /login; (2) one failed download of a hero
+  picture was remembered forever (and the loader's error listener reacted to ANY file's error), so that
+  hero stayed invisible in the village / battle; (3) the battle hero bar crashed if the list was empty;
+  (4) no live updates and nothing reloaded when the app came back from sleep; (5) after each Vercel
+  deploy, an app left open had stale code files → "ChunkLoadError" on the next screen. Next/Vercel
+  caching was NOT serving stale game data (all data is fetched from Supabase in the browser; requests
+  now also use `cache: "no-store"`).
+- Rule: **a failed reload never replaces data on screen with empty lists**; it keeps the old data and
+  retries. Show a small loading badge / skeleton until heroes are known (never an empty village).
+- **Live updates** (`src/lib/live.ts`): one Supabase Realtime channel per player (players, buildings,
+  player_heroes, player_gear, player_troops, player_chests, battles, feed — publication in migration
+  18; RLS applies). Screens call `useLive([...topics], reload)`; on coming back (tab shown after >3 s,
+  online, pageshow, focus with a dropped channel) the login is refreshed, the channel re-opened and
+  every screen reloads once ("resume"). Feed / battle-log polling is only a slow safety net (60 s / 2 min).
+- **One start-up call:** `game_boot()` (player, admin, group name, characters, hero config, troops,
+  colours, skins, top-bar status, bonus_due) instead of ~10 requests; falls back to the old reads if
+  migration 18 isn't run. The daily bonus RPC is only called when `bonus_due`.
+- **New versions:** `NEXT_PUBLIC_BUILD_ID` (Vercel deployment / commit) + `/api/version`; on coming
+  back the app reloads itself if a new version is live (never mid-battle / replay: after leaving it),
+  and a failed code download reloads once (`src/lib/appVersion.ts`, also from the error page).
+- **Phaser:** one shared lazy `loadPhaser()` (prefetched when the app is idle); scenes are destroyed on
+  leaving a screen and the WebGL context is released; `powerPreference: high-performance`, no MSAA.
 
 ## 13. Environment variables
 ```

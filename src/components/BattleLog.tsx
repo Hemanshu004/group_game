@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { useGame } from "@/components/GameContext";
 import { CharacterPortrait } from "@/components/CharacterArt";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { useLive } from "@/lib/live";
 import { fmtGold } from "@/lib/game/format";
 import { skinArt } from "@/lib/game/progression";
 import type { BattleLog as Log, LogEntry } from "@/lib/game/battle";
@@ -29,7 +30,8 @@ export function BattleLog({ className = "", hidden = false }: { className?: stri
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
-    const t = window.setInterval(load, 30000);
+    // live updates bring new raids at once; this slow check is only a safety net
+    const t = window.setInterval(() => !document.hidden && load(), 120000);
     // opened from a raid notification
     if (new URLSearchParams(window.location.search).get("log") === "1") {
       setOpen(true);
@@ -37,6 +39,8 @@ export function BattleLog({ className = "", hidden = false }: { className?: stri
     }
     return () => window.clearInterval(t);
   }, [load]);
+
+  useLive(["battles"], () => void load());
 
   // the shield countdown ticks every second
   useEffect(() => {

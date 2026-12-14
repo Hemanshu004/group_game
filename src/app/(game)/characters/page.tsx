@@ -8,6 +8,9 @@ import { GearBadge, Reveal } from "@/components/GearUI";
 import { CharacterArt } from "@/components/CharacterArt";
 import { Button, GoldCoin, Pill, Toast } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { useLive } from "@/lib/live";
+import { HeroSkeletons } from "@/components/Loading";
+import Link from "next/link";
 import { errMsg, fmtGold } from "@/lib/game/format";
 import { gearPct } from "@/lib/game/progression";
 import type { CharacterEntry, CharactersState, Gear } from "@/lib/game/types";
@@ -27,6 +30,8 @@ export default function CharactersPage() {
   const [celebrate, setCelebrate] = useState<{ c: CharacterEntry; text: string } | null>(null);
   const [reveal, setReveal] = useState<RevealState | null>(null);
   const dueSent = useRef(false);
+  const freshAt = useRef(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const say = useCallback((msg: string) => {
     setToast(msg);
@@ -35,6 +40,8 @@ export default function CharactersPage() {
 
   const accept = useCallback(
     (s: CharactersState) => {
+      freshAt.current = Date.now();
+      setLoadError(null);
       setState(s);
       setOffset(Date.parse(s.server_now) - Date.now());
       dueSent.current = false;
@@ -45,9 +52,15 @@ export default function CharactersPage() {
 
   const load = useCallback(async () => {
     const { data, error } = await supabaseBrowser().rpc("get_characters");
-    if (error) say(errMsg(error));
+    // a failed reload keeps the heroes on screen; with nothing to show yet, offer "Try again"
+    if (error) setLoadError(errMsg(error));
     else accept(data as CharactersState);
-  }, [accept, say]);
+  }, [accept]);
+
+  // live: unlocks, upgrades, shards, chests and gold changes from anywhere
+  useLive(["heroes", "chests", "buildings", "me"], (t) => {
+    if (t === "resume" || Date.now() - freshAt.current > 1500) void load();
+  });
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -125,7 +138,21 @@ export default function CharactersPage() {
   }
 
   if (!state) {
-    return <div className="flex h-full items-center justify-center bg-sky-100 font-bold text-slate-500">Loading heroes…</div>;
+    return (
+      <div className="h-full overflow-y-auto bg-gradient-to-b from-sky-200 to-sky-100 px-3 pb-10 pt-28">
+        <div className="mx-auto max-w-5xl">
+          <h1 className="font-display mb-3 text-3xl text-slate-800">Heroes</h1>
+          {loadError ? (
+            <div className="rounded-2xl bg-white p-4 text-center font-bold text-slate-600">
+              Couldn&apos;t load your heroes ({loadError}).{" "}
+              <Button className="ml-2 px-3 py-1.5 text-sm" onClick={() => void load()}>Try again</Button>
+            </div>
+          ) : (
+            <HeroSkeletons className="!grid-cols-2 sm:!grid-cols-3" />
+          )}
+        </div>
+      </div>
+    );
   }
 
   const freeBuilders = state.builders - state.busy_builders;
@@ -150,6 +177,9 @@ export default function CharactersPage() {
               📦 Open chest ({state.chests.length})
             </Button>
           )}
+          <Link href="/voices" className="rounded-full bg-white px-3 py-1.5 text-sm font-extrabold text-slate-700 shadow-sm active:scale-95">
+            🎙️ Voice Studio
+          </Link>
           <Pill className="bg-white">🎒 {state.gear.length} gear</Pill>
           <Pill className="bg-white">🏛️ Hero Hall Lv {state.hero_hall_level}</Pill>
           <Pill className="bg-white">🔨 {freeBuilders}/{state.builders} builders free</Pill>

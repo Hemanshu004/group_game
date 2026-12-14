@@ -10,13 +10,15 @@
  * defeat, which cut off battle chatter. Clips stop after 4 s.
  *
  * Playback uses Web Audio (decoded buffers): heroes in a battle are preloaded, everyone
- * else loads on first use. Mobile browsers (iPhone Safari above all) keep audio locked until
- * the first tap, so the audio context is unlocked on the first pointer / key press.
+ * else loads on first use. Mobile browsers (iPhone Safari, Android Chrome) keep audio locked
+ * until a tap, and lock it again when the phone sleeps or the app goes to the background
+ * ("suspended" / "interrupted"), so EVERY tap checks the audio and wakes it up if needed.
+ * A failed download (bad signal) is never remembered: the next play tries again.
  *
  * Settings (on/off, volume) are saved per player on this device (localStorage).
  */
 
-export type VoiceCategory = "tap" | "drop" | "battle" | "ability" | "win" | "defeat";
+export type VoiceCategory = "tap" | "drop" | "battle" | "ability" | "win" | "defeat" | "taunt";
 export type VoiceManifest = Record<string, Partial<Record<VoiceCategory | "other", string[]>>>;
 export interface VoiceSettings { on: boolean; volume: number }
 
@@ -29,7 +31,6 @@ let manifest: VoiceManifest | null = null;
 let manifestLoading: Promise<VoiceManifest> | null = null;
 let ctx: AudioContext | null = null;
 let gain: GainNode | null = null;
-let unlocked = false;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 const lastClip = new Map<string, string>();
 let current: { id: string; cat: VoiceCategory; src: AudioBufferSourceNode; timer: number } | null = null;
@@ -100,10 +101,10 @@ function audio(): AudioContext | null {
   return ctx;
 }
 
-/** Runs inside the first user gesture: resume the context and play one silent sample. */
+/** Runs inside every user gesture while audio isn't running: resume it and play one silent sample. */
 function unlock() {
   const c = audio();
-  if (!c) return;
+  if (!c || c.state === "running") return;
   void c.resume().catch(() => {});
   try {
     const src = c.createBufferSource();
@@ -113,34 +114,40 @@ function unlock() {
   } catch {
     /* ignore */
   }
-  if (c.state === "running") finishUnlock();
-  else c.addEventListener("statechange", () => c.state === "running" && finishUnlock(), { once: true });
 }
 
 const UNLOCK_EVENTS = ["pointerdown", "touchend", "mousedown", "keydown"] as const;
-function finishUnlock() {
-  if (unlocked) return;
-  unlocked = true;
-  for (const e of UNLOCK_EVENTS) document.removeEventListener(e, unlock, true);
-}
 
 if (typeof document !== "undefined") {
+  // kept for the whole session: the phone locks audio again after sleeping
   for (const e of UNLOCK_EVENTS) document.addEventListener(e, unlock, { capture: true, passive: true });
-  // no voices from a hidden tab
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stopVoice();
-    else if (unlocked) void ctx?.resume().catch(() => {});
-  });
+  // no voices from a hidden tab; back on screen: wake the audio (works without a tap on most phones;
+  // if not, the next tap does it)
+  const wake = () => {
+    if (document.hidden) return stopVoice();
+    if (ctx && ctx.state !== "running") void ctx.resume().catch(() => {});
+  };
+  document.addEventListener("visibilitychange", wake);
+  window.addEventListener("pageshow", wake);
+  window.addEventListener("focus", wake);
 }
 
 // ------------------------------------------------------------------ clips
 export function loadVoices(): Promise<VoiceManifest> {
   if (manifest) return Promise.resolve(manifest);
   manifestLoading ??= fetch("/api/voices")
-    .then((r) => (r.ok ? r.json() : {}))
-    .catch(() => ({}))
-    .then((m: VoiceManifest) => (manifest = m));
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .then((m: VoiceManifest) => (manifest = m))
+    .catch(() => {
+      manifestLoading = null; // try again next time (a failed load must not mean silence all session)
+      return {} as VoiceManifest;
+    });
   return manifestLoading;
+}
+
+/** Wait (up to `ms`) for the audio to run — resume() can hang outside a tap on iPhone. */
+function resumeWithin(c: AudioContext, ms = 600): Promise<void> {
+  return Promise.race([c.resume().catch(() => {}), new Promise<void>((r) => window.setTimeout(r, ms))]);
 }
 
 function loadBuffer(url: string): Promise<AudioBuffer | null> {
@@ -152,7 +159,10 @@ function loadBuffer(url: string): Promise<AudioBuffer | null> {
       : fetch(url)
           .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
           .then((data) => new Promise<AudioBuffer>((res, rej) => c.decodeAudioData(data, res, rej)))
-          .catch(() => null);
+          .catch(() => {
+            buffers.delete(url); // try again next time
+            return null;
+          });
     buffers.set(url, p);
   }
   return p;
@@ -163,10 +173,19 @@ function allClips(id: string): string[] {
   return m ? Object.values(m).flat() : [];
 }
 
-/** Clips for a category, or any of that character's clips if it has none. */
+/** Clips for a category, or any of that character's clips if it has none (a taunt falls back to tap first). */
 function clipsFor(id: string, cat: VoiceCategory): string[] {
   const own = manifest?.[id]?.[cat];
-  return own?.length ? own : allClips(id);
+  if (own?.length) return own;
+  const tap = manifest?.[id]?.tap;
+  if (cat === "taunt" && tap?.length) return tap;
+  return allClips(id);
+}
+
+/** Every clip of a character by category (Voice Studio). */
+export async function voiceLines(id: string): Promise<Partial<Record<VoiceCategory | "other", string[]>>> {
+  const m = await loadVoices();
+  return m[id] ?? {};
 }
 
 /** Load every clip of these characters now (the heroes in a battle). */
@@ -265,6 +284,40 @@ export function playVoiceSequence(lines: { id: string; cat: VoiceCategory }[], g
 }
 
 /**
+ * Play one exact clip now (Voice Studio play buttons): stops whatever is playing.
+ * Resolves when it has finished (or false if it couldn't play).
+ */
+export async function playClip(id: string, url: string): Promise<boolean> {
+  const c = audio();
+  if (!c || !voiceSettings().on) return false;
+  stopVoice();
+  if (c.state !== "running") await resumeWithin(c, 1500);
+  const my = ++token;
+  pending = { id, cat: "ability", token: my };
+  const buf = await loadBuffer(url);
+  if (pending?.token !== my) return false;
+  pending = null;
+  if (!buf || c.state !== "running") return false;
+  return new Promise<boolean>((resolve) => {
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    src.connect(gain!);
+    const done = () => {
+      if (current?.src === src) {
+        window.clearTimeout(current.timer);
+        current = null;
+        emit(null);
+      }
+      resolve(true);
+    };
+    src.onended = done;
+    current = { id, cat: "ability", src, timer: window.setTimeout(() => (src.stop(), done()), MAX_MS) };
+    src.start();
+    emit(id);
+  });
+}
+
+/**
  * Play a random clip of a character's category (default: tap). Returns false if it was
  * skipped (voices off, another voice playing, no clips, audio still locked).
  */
@@ -296,7 +349,7 @@ export async function playVoice(id: string | null | undefined, cat: VoiceCategor
     if (!(INTERRUPTS.includes(cat) && current.cat === "battle")) return false;
     stopVoice();
   }
-  if (c.state !== "running") await c.resume().catch(() => {});
+  if (c.state !== "running") await resumeWithin(c);
   if (c.state !== "running") return false; // still locked (no tap yet): stay silent
 
   const src = c.createBufferSource();

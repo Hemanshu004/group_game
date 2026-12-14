@@ -10,13 +10,14 @@ import { CharacterPortrait } from "@/components/CharacterArt";
 import { onSpeaking, playVoiceSequence, stopVoice } from "@/lib/audio/voice";
 import { Button, GoldCoin } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { useLive } from "@/lib/live";
 import { errMsg, fmtGold } from "@/lib/game/format";
 import { heroLook, skinArt } from "@/lib/game/progression";
 import { troopImg } from "@/game/art/troops";
 import { villageSnapshot, type AttackStatus, type FinishBattle, type StartBattle } from "@/lib/game/battle";
 import { BATTLE_TICKS, TPS, buildSetup, heroSetup, snapshotSetup, type BattleResult, type BattleInput } from "@shared/battle/index.ts";
 import { ENGINE_HASH } from "@shared/battle/version.ts";
-import type { CharactersState, Village } from "@/lib/game/types";
+import type { CharacterDef, CharactersState, Village } from "@/lib/game/types";
 
 const loadScene = () => import("@/game/scenes/BattleScene").then((m) => m.default);
 
@@ -33,6 +34,10 @@ export default function AttackPage() {
 }
 
 type Phase = "scout" | "starting" | "battle" | "finishing" | "result";
+
+/** Stand-in while the character list is (re)loading, so the hero bar never breaks. */
+const fallbackDef = (id: string) =>
+  ({ id, name: id.charAt(0).toUpperCase() + id.slice(1), ability_name: "Ability", color: "#64748b", art_path: `/assets/characters/${id}.webp` }) as CharacterDef;
 
 /** Short label for the Attack button when an attack is blocked. */
 const BLOCK_LABEL: Record<string, string> = {
@@ -69,11 +74,16 @@ function AttackView() {
   const id = params.get("id");
   const revengeOf = params.get("revenge");
   const router = useRouter();
-  const { me, characters, troops, config, skinOf, themeOf, refreshMe, refreshStatus } = useGame();
+  const { me, characters: ctxCharacters, troops, config, skinOf, themeOf, refreshMe, refreshStatus } = useGame();
   const [bridge] = useState(() => new Bridge<BattleEvents>());
   const [target, setTarget] = useState<Village | null>(null);
   const [mine, setMine] = useState<Village | null>(null);
   const [chars, setChars] = useState<CharactersState | null>(null);
+  // character definitions: the app's list, topped up from this screen's own load (never a missing hero)
+  const characters = useMemo(
+    () => ({ ...Object.fromEntries((chars?.characters ?? []).map((c) => [c.id, c])), ...ctxCharacters }),
+    [chars, ctxCharacters],
+  );
   const [status, setStatus] = useState<AttackStatus | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [phase, setPhase] = useState<Phase>("scout");
@@ -108,9 +118,10 @@ function AttackView() {
     ]);
     const e = t.error ?? m.error ?? c.error;
     if (e) return setError(errMsg(e));
+    setError(null);
     setTarget(t.data as Village);
     setMine(m.data as Village);
-    setDefOwned((dh.data ?? []) as { character_id: string; level: number; stars: number }[]);
+    if (!dh.error) setDefOwned((dh.data ?? []) as { character_id: string; level: number; stars: number }[]);
     if (!s.error) setStatus(s.data as AttackStatus);
     const cs = c.data as CharactersState;
     setChars(cs);
@@ -131,6 +142,15 @@ function AttackView() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
+
+  // scouting: keep army, heroes and the target's status fresh (never reloads during a battle)
+  const phaseRef = useRef<Phase>("scout");
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+  useLive(["army", "heroes", "battles", "players"], () => {
+    if (phaseRef.current === "scout") void load();
+  });
 
   // who is talking (end-screen highlight)
   useEffect(() => onSpeaking(setSpeaking), []);
@@ -183,7 +203,7 @@ function AttackView() {
     (playerId: string | undefined, cid: string): BattleHero => {
       const c = characters[cid];
       const l = c ? heroLook(c, skinOf(playerId, cid)) : null;
-      return { id: cid, artPath: l?.art ?? c?.art_path ?? "", look: l };
+      return { id: cid, artPath: l?.art ?? c?.art_path ?? `/assets/characters/${cid}.webp`, look: l };
     },
     [characters, skinOf],
   );
@@ -406,7 +426,7 @@ function AttackView() {
                 })}
               </div>
             )}
-            {status?.revenge && <div className="mt-1 text-xs font-extrabold text-red-600">⚔️ Revenge! (skips the cooldown)</div>}
+            {status?.revenge && <div className="mt-1 text-xs font-extrabold text-red-600">⚔️ Revenge!</div>}
           </div>
           <Button variant="ghost" className="fixed right-2 top-2 z-20 px-3 py-1.5 text-sm sm:right-3 sm:top-3" onClick={() => router.push("/map")}>
             ✕ Back
@@ -529,7 +549,7 @@ function AttackView() {
                 );
               })}
               {(battle.snapshot.heroes ?? []).map((h) => {
-                const c = characters[h.id];
+                const c = characters[h.id] ?? fallbackDef(h.id);
                 const st = hud?.heroes[h.id];
                 const on = sel?.kind === "hero" && sel.id === h.id;
                 const deployed = st?.deployed ?? false;

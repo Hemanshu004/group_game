@@ -140,6 +140,8 @@ export default class BattleScene extends Phaser.Scene {
   private defTheme: VillageTheme = DEFAULT_THEME;
   private attTheme: VillageTheme = DEFAULT_THEME;
   private heroArt = new Map<string, BattleHero>();
+  /** Someone has been dropped (defending heroes start talking). */
+  private raidStarted = false;
   private selection: Selection = null;
   private inputs: BattleInput[] = [];
   private acc = 0;
@@ -249,6 +251,7 @@ export default class BattleScene extends Phaser.Scene {
 
   private async setupBattle(d: BattleEvents["load"]) {
     if (d.key === this.key && d.mode === this.mode) return;
+    this.raidStarted = false;
     this.defTheme = d.defTheme ?? DEFAULT_THEME;
     this.attTheme = d.attTheme ?? DEFAULT_THEME;
     this.heroArt = new Map([
@@ -488,8 +491,8 @@ export default class BattleScene extends Phaser.Scene {
   private chatter() {
     if (this.mode === "scout" || this.battle?.ended) return;
     for (const v of this.units.values()) {
-      // the raiding heroes chatter; defenders only speak on abilities and when they fall
-      if (!v.heroId || v.side !== "att" || this.now - v.voiceAt < CHATTER_MS) continue;
+      // every hero talks: raiders from their drop, defenders once the raid has started
+      if (!v.heroId || (v.side === "def" && !this.raidStarted) || this.now - v.voiceAt < CHATTER_MS) continue;
       v.voiceAt = this.now;
       void playVoice(v.heroId, "battle");
     }
@@ -572,6 +575,12 @@ export default class BattleScene extends Phaser.Scene {
       switch (e.k) {
         case "deploy": {
           const u = bt.units[e.uid];
+          if (!this.raidStarted) {
+            // the guards answer a few seconds after the first drop, one after another
+            this.raidStarted = true;
+            let i = 0;
+            for (const v of this.units.values()) if (v.side === "def" && v.heroId) v.voiceAt = this.now - CHATTER_MS + 4000 + 3500 * i++;
+          }
           this.makeUnit(u);
           this.puff(u.x, u.y, 0xe7d3b0, u.kind === "hero" ? 14 : 7, u.kind === "hero" ? 1.5 : 1);
           if (u.kind === "hero") {
@@ -755,7 +764,14 @@ export default class BattleScene extends Phaser.Scene {
     if (old) this.destroyUnit(old);
     const hero = u.kind === "hero" ? this.heroArt.get(`${u.side}:${u.type}`) : null;
     const ref = hero ? Art.character(hero.look?.art ?? hero.artPath) : Art.troop(u.type, this.attTheme);
-    if (!this.textures.exists(ref.key)) return;
+    if (!this.textures.exists(ref.key)) {
+      // picture not loaded yet (slow / dropped download): load it, then draw the unit if it's still alive
+      void ensureArt(this, [ref]).then(() => {
+        const bt = this.battle;
+        if (this.alive && this.textures.exists(ref.key) && bt?.units[u.uid] === u && u.hp > 0 && !this.units.has(u.uid)) this.makeUnit(u, true);
+      });
+      return;
+    }
     const h = hero ? HERO_H : (UNIT_H[u.type] ?? 38);
     const p = W(u.x, u.y);
     const img = this.add.image(p.x, p.y, ref.key).setOrigin(0.5, 0.93).setDepth(p.y);

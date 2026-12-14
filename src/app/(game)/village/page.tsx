@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import PhaserGame from "@/game/PhaserGame";
 import { Bridge } from "@/game/bridge";
@@ -13,6 +13,8 @@ import { unlockBlocker } from "@/components/CharacterCards";
 import { FeedToasts } from "@/components/FeedToasts";
 import { BattleLog } from "@/components/BattleLog";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { useLive } from "@/lib/live";
+import { Loading } from "@/components/Loading";
 import { BUILDING_INFO } from "@/lib/game/buildings";
 import { errMsg, fmtGold } from "@/lib/game/format";
 import type { CharactersState, Village } from "@/lib/game/types";
@@ -20,7 +22,7 @@ import type { CharactersState, Village } from "@/lib/game/types";
 const loadScene = () => import("@/game/scenes/VillageScene").then((m) => m.default);
 
 export default function VillagePage() {
-  const { me, setMe, troops, setStatusFromVillage } = useGame();
+  const { me, setMe, troops, setStatusFromVillage, characters } = useGame();
   const router = useRouter();
   const [heroState, setHeroState] = useState<CharactersState | null>(null);
   const [bridge] = useState(() => new Bridge<VillageEvents>());
@@ -29,9 +31,10 @@ export default function VillagePage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [ownedIds, setOwnedIds] = useState<string[]>([]);
   const [now, setNow] = useState(0); // set in an effect (no clock reads while prerendering)
   const prev = useRef<Village | null>(null);
+  /** When fresh data last arrived (an action's own answer makes the live echo unnecessary). */
+  const freshAt = useRef(0);
   const reloadTimer = useRef<number | undefined>(undefined);
 
   const say = useCallback((msg: string) => {
@@ -50,6 +53,7 @@ export default function VillagePage() {
         }
       }
       prev.current = v;
+      freshAt.current = Date.now();
       setVillage(v);
       setOffset(Date.parse(v.server_now) - Date.now());
       setMe(v.player);
@@ -58,41 +62,50 @@ export default function VillagePage() {
     [say, setMe, setStatusFromVillage],
   );
 
-  // heroes state: the red badge on the Heroes button
+  // heroes: who stands at the Hero Hall + the red badge on the Heroes button
   const loadHeroes = useCallback(async () => {
-    const { data } = await supabaseBrowser().rpc("get_characters");
-    if (data) setHeroState(data as CharactersState);
+    const { data, error } = await supabaseBrowser().rpc("get_characters");
+    if (!error && data) setHeroState(data as CharactersState); // a failed load keeps the heroes on screen
   }, []);
 
-  const load = useCallback(async () => {
-    const sb = supabaseBrowser();
-    const { data, error } = await sb.rpc("get_my_village");
-    if (error) return say(error.message);
-    const v = data as Village;
-    accept(v);
-    const { data: owned } = await sb
-      .from("player_heroes")
-      .select("character_id")
-      .eq("player_id", v.player.id)
-      .order("unlocked_at");
-    setOwnedIds((owned ?? []).map((h) => h.character_id as string));
+  const loadVillage = useCallback(async () => {
+    const { data, error } = await supabaseBrowser().rpc("get_my_village");
+    if (error) {
+      // keep what is on screen; only say something if there is nothing to show yet
+      if (!prev.current) say(errMsg(error));
+      return;
+    }
+    accept(data as Village);
   }, [accept, say]);
 
+  const load = useCallback(() => Promise.all([loadVillage(), loadHeroes()]), [loadVillage, loadHeroes]);
+
+  // live: changes from elsewhere (a raid, another device, a finished timer) arrive without a refresh
+  useLive(["me", "buildings", "army", "heroes", "chests"], (t) => {
+    if (t === "resume") return void load();
+    if (t === "heroes" || t === "chests") return void loadHeroes();
+    if (Date.now() - freshAt.current > 1500) void loadVillage();
+  });
+
+  const ownedIds = useMemo(
+    () => (heroState ? heroState.characters.filter((c) => c.owned).map((c) => c.id) : []),
+    [heroState],
+  );
   const { heroes, chief, theme } = useVillageCast(village, ownedIds);
+  const ready = Boolean(village && heroState && Object.keys(characters).length);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
-    loadHeroes();
     setNow(Date.now());
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
-  }, [load, loadHeroes]);
+  }, [load]);
 
-  // keep the scene in sync
+  // keep the scene in sync (only once the heroes are known too, so they never pop in and out)
   useEffect(() => {
-    if (village) bridge.emit("village", { village, clockOffset: offset, heroes, chief, theme });
-  }, [bridge, village, offset, heroes, chief, theme]);
+    if (village && ready) bridge.emit("village", { village, clockOffset: offset, heroes, chief, theme });
+  }, [bridge, village, ready, offset, heroes, chief, theme]);
   useEffect(() => bridge.emit("select", selected), [bridge, selected]);
 
   const collect = useCallback(
@@ -168,6 +181,7 @@ export default function VillagePage() {
   return (
     <>
       <PhaserGame loadScene={loadScene} bridge={bridge} background="#6fb83a" />
+      {!ready && <Loading label="Loading your village…" />}
 
       {village?.army && village.army.capacity > 0 && (
         <div className="pointer-events-none fixed left-2 top-[4.5rem] z-20 rounded-xl border-2 border-white/80 bg-slate-900/75 px-2.5 py-1 text-sm font-extrabold text-white sm:left-3 sm:top-24">

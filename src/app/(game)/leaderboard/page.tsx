@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useGame } from "@/components/GameContext";
 import { CharacterPortrait } from "@/components/CharacterArt";
 import { GoldCoin, Panel } from "@/components/ui";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { useLive } from "@/lib/live";
 import { fmtGold } from "@/lib/game/format";
 import { skinArt } from "@/lib/game/progression";
 import type { Player } from "@/lib/game/types";
@@ -34,13 +35,16 @@ export default function LeaderboardPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("gold");
 
-  useEffect(() => {
-    if (!me) return;
+  const myId = me?.id;
+  const load = useCallback(() => {
+    if (!myId) return;
     supabaseBrowser()
       .from("players")
       .select("id, display_name, is_bot, character_id, gold, trophies, weekly_trophies, town_hall_level")
-      .then(({ data }) => setRows((data ?? []) as Row[]));
-  }, [me]);
+      .then(({ data, error }) => !error && data && setRows(data as Row[]));
+  }, [myId]);
+  useEffect(() => load(), [load]);
+  useLive(["players"], load);
 
   const t = TABS.find((x) => x.id === tab)!;
   const sorted = [...(rows ?? [])].sort((a, b) => t.value(b) - t.value(a) || a.display_name.localeCompare(b.display_name));
